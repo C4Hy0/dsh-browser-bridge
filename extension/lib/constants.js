@@ -54,7 +54,7 @@ export const HELD_KEY = 'heldTabs'
 export const NAV_OUTCOME_MAX = 32
 
 export const CLICK_UNCHANGED_HINT =
-  'click verify:true found no page change: the URL, title, element count, body text length and focused element are all identical. '
+  'click verify:true found no page change: the URL, title, element count, body text length and form-control state are all identical. '
   + 'A menu item or grid cell that changed nothing may not have received the press: check for an overlay or a hover-only control, '
   + 'wait for the menu to settle with bsb_wait_for, then press again with fresh coordinates. Do not assume the click applied.'
 

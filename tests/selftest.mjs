@@ -1070,6 +1070,19 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.equal(cardKey, packageName, 'client.js registers the plugin page card under a different key than the package name')
   }
 
+  // Ticket batch 2026-11-21 0155: capture, click, editor, observe, read, submit, wait.
+  {
+    assert.ok(/renderedSelectorExpr/.test(workerSource) && /CAPTURE_TOO_LARGE/.test(workerSource) && /behavior: 'instant'/.test(workerSource), 'capture lost rendered resolution, the size guard or the instant scroll')
+    assert.ok(/const described = [\s\S]{0,900}await pressAt/.test(workerSource), 'click reads its element label after the press again')
+    assert.ok(/formState/.test(workerSource) && !/before\.active !== after\.active/.test(workerSource), 'click verify compares focus instead of form state again')
+    assert.ok(/before\.source !== 'value'/.test(workerSource) && /EDITOR_LOST_TEXT/.test(workerSource), 'the editor guard fires on a plain input replace again')
+    assert.ok(/encodedDataLength/.test(workerSource) && /entry\.bodyBytes/.test(workerSource), 'observe reports the captured body length as bodyBytes again')
+    assert.ok(/getAttribute\('title'\)/.test(workerSource) && /unnamed: true/.test(workerSource), 'read names lost the title fallback or the unnamed flag')
+    assert.ok(/submitChanged/.test(workerSource) && /submitted/.test(workerSource), 'type submit no longer reports its post state')
+    assert.ok(/matchedVisibility: \$\{value\.matchedVisibility\}/.test(toolsSource) && /matchedBox: \$\{JSON\.stringify\(value\.matchedBox\)\}/.test(toolsSource) && /selector: \$\{args\.selector\}/.test(toolsSource), 'wait replies lost the structured selector fields')
+    console.log('ok  capture, click, editor, observe, read, submit and wait contracts are pinned')
+  }
+
   // Ticket batch 2026-11-20 round 2: refs, eval value, type duplicates, key
   // text truth, rows options, own label, held capture.
   {

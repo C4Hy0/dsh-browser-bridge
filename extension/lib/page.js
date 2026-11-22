@@ -154,12 +154,13 @@ export function snapshotPage(maxChars, maxElements, normalize) {
     const rect = el.getBoundingClientRect()
     const style = getComputedStyle(el)
     if (rect.width <= 0 || rect.height <= 0 || style.visibility === 'hidden' || style.display === 'none') continue
-    const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || (el.innerText || '').trim() || el.value || el.getAttribute('name') || ''
+    const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder') || (el.innerText || '').trim() || el.value || ''
     elements.push({
       ref: '@e' + (elements.length + 1),
       selector: cssPath(el),
       role: el.getAttribute('role') || el.tagName.toLowerCase(),
       name: String(label).replace(/\s+/g, ' ').slice(0, 80),
+      ...(label ? {} : { unnamed: true }),
       // Anything inside an open shadow root cannot be reached by a plain
       // document.querySelector in page-space tools, so say where it lives.
       ...(inShadow.has(el) ? { shadow: true } : {}),
@@ -510,11 +511,20 @@ export const PAGE_FINGERPRINT_EXPR = `(() => {
     el.getAttribute ? String(el.getAttribute('role') || '') : '',
     el.getAttribute ? String(el.getAttribute('aria-label') || '') : ''].join('|') : '';
   const body = document.body;
+  // A radio/checkbox change often leaves text and element count identical. A
+  // compact form-state hash catches it; focus alone is not a page change.
+  let formState = 0;
+  const controls = document.querySelectorAll('input,select,textarea');
+  for (let i = 0; i < Math.min(controls.length, 160); i += 1) {
+    const c = controls[i];
+    formState = (formState * 31 + (c.checked ? 1 : 0) + (c.value ? 1 : 0) + Number(c.selectedIndex ?? 0)) % 1000000007;
+  }
   return {
     url: location.href,
     title: document.title,
     elementCount: document.getElementsByTagName('*').length,
     textLen: body ? String(typeof body.innerText === 'string' ? body.innerText : body.textContent || '').length : 0,
+    formState,
     active: part(active),
   };
 })()`

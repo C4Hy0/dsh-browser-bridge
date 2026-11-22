@@ -129,7 +129,7 @@ function renderRead(_args, value) {
     String(value?.text ?? '').trim(),
     '',
     `elements (${elements.length}):`,
-    ...elements.map((el) => `${el.ref} ${el.role}${el.shadow ? ' (shadow)' : ''} ${JSON.stringify(el.name ?? '')}${box(el)} → ${el.selector}`),
+    ...elements.map((el) => `${el.ref} ${el.role}${el.shadow ? ' (shadow)' : ''} ${el.unnamed ? '(unnamed)' : JSON.stringify(el.name ?? '')}${box(el)} → ${el.selector}`),
     ...(Array.isArray(value?.probes) && value.probes.length > 0
       ? [
           `probes (${value.probes.filter((probe) => probe.found).length}/${value.probes.length} found):`,
@@ -284,7 +284,8 @@ note: asked for ~${value.intervalMs}ms but frames landed ${value.actualIntervalM
   const hiddenNote = value?.hidden === true
     ? '\nvisibility: hidden (rendered off-screen without activating the tab)'
     : ''
-  const header = `capture ${value?.url ?? ''}${size} · ${frames || 1} frame(s)${hiddenNote}`
+  const matchNote = typeof value?.matchedCount === 'number' ? ` · selector matched ${value.matchedCount}` : ''
+  const header = `capture ${value?.url ?? ''}${size} · ${frames || 1} frame(s)${matchNote}${hiddenNote}`
   return [fileListing(value, header)]
 }
 
@@ -1019,7 +1020,7 @@ export function registerTools(ctx, bridge) {
         },
         required: ['matched', 'elapsedMs'],
       },
-      render: (_args, value) => {
+      render: (args, value) => {
         if (value && value.network && typeof value.network === 'object') {
           const net = value.network
           const head = `${net.status} ${net.method} ${net.url}${net.mime ? ` (${net.mime})` : ''}`
@@ -1040,7 +1041,19 @@ export function registerTools(ctx, bridge) {
           ? `\nnavigation failed: ${value.navigationError ?? 'chrome error page'}${typeof value.httpStatus === 'number' && value.httpStatus > 0 ? ` (HTTP ${value.httpStatus})` : ''}${value.documentUrl ? ` - ${value.documentUrl}` : ''}`
           : ''
         const hint = value.hint ? `\nhint: ${value.hint}` : ''
-        return [textBlock(`${value.matched ? 'matched' : 'not matched'} after ${value.elapsedMs}ms${value.expressionValue !== undefined ? `\nexpression: ${value.expressionValue}` : ''}${visibility}${failed}${hint}${armed}${pressed}`)]
+        const condition = typeof args?.selector === 'string' && args.selector
+          ? `selector: ${args.selector}`
+          : typeof args?.text === 'string' && args.text
+            ? `text: ${args.text}`
+            : typeof args?.url === 'string' && args.url
+              ? `url: ${args.url}`
+              : typeof args?.network === 'string' && args.network ? `network: ${args.network}` : ''
+        const structured = `${value.matchedVisibility ? `\nmatchedVisibility: ${value.matchedVisibility}` : ''}${value.matchedBox ? `\nmatchedBox: ${JSON.stringify(value.matchedBox)}` : ''}${value.ariaHidden ? '\nariaHidden: true' : ''}`
+        const expressionLine = value.expressionValue !== undefined && value.expressionValue !== ''
+          && typeof args?.expression === 'string' && args.expression
+          ? `\nexpressionValue: ${JSON.stringify(value.expressionValue)}`
+          : ''
+        return [textBlock(`${value.matched ? 'matched' : 'not matched'} after ${value.elapsedMs}ms${condition ? `\n${condition}` : ''}${structured}${expressionLine}${visibility}${failed}${hint}${armed}${pressed}`)]
       },
     },
     timeoutMs: TIMEOUT_MS,

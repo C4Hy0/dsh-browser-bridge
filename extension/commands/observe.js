@@ -73,7 +73,12 @@ export function netOnResponse(tabId, params) {
 export async function netOnFinished(tabId, params) {
   const capture = netCapture(tabId)
   const entry = capture?.entries.get(params?.requestId)
-  if (!entry || entry.body != null) return
+  if (!entry) return
+  // loadingFinished carries the real encoded body size; the stored body may be
+  // a binary placeholder or a text capture capped at NET_BODY_CHARS.
+  const encoded = Number(params?.encodedDataLength)
+  if (Number.isFinite(encoded) && encoded >= 0) entry.bodyBytes = encoded
+  if (entry.body != null) return
   try {
     const result = await rawSend(tabId, 'Network.getResponseBody', { requestId: entry.requestId })
     if (typeof result?.body === 'string') {
@@ -268,7 +273,8 @@ export async function networkPage({ action, limit, filter, detail, fields, tabId
     }
     // Body sizes matter more than bodies: they say whether a payload is worth
     // asking for with detail:"full".
-    if (typeof entry.body === 'string') out.bodyBytes = entry.body.length
+    if (typeof entry.bodyBytes === 'number') out.bodyBytes = entry.bodyBytes
+    else if (typeof entry.body === 'string') out.bodyBytes = entry.body.length
     if (typeof entry.requestBody === 'string') out.requestBytes = entry.requestBody.length
     return out
   }

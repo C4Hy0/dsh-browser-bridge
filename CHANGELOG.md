@@ -51,6 +51,28 @@ version is the manifest version.
   tabs concurrently while the same tab keeps its order. A command's 30 s timer
   starts when it is sent, so the typed `BUSY_TIMEOUT` beats the 35 s harness
   watchdog under swarm load.
+- `bsb_capture` resolves a selector like click/type/scroll: zero-size duplicates
+  are dropped, the rendered match is captured, and `matchedCount` is reported.
+  A capture that would exceed 16384 px or 48 MP fails fast with
+  `CAPTURE_TOO_LARGE` naming the planned size instead of a bare timeout.
+- Capture scrolls with an instant scroll and waits for it to settle, so an
+  immediate capture after an anchored navigation returns the current frame.
+- Click describes the control before the press and waits briefly for a
+  client-side URL change, so `element` and `url`/`title` describe one moment.
+- Click `verify:true` ignores focus-only changes, includes form-control state, and
+  reports a verified no-op as `applied:false`.
+- Key text on a plain input no longer raises `EDITOR_LOST_TEXT` for an intended
+  select-all replace; the destructive-edit guard stays for editors and mirrors.
+- Network `bodyBytes` is the encoded response size from `loadingFinished`, not
+  the length of the stored body or the `(binary body)` placeholder.
+- Text-mode reads fall back to `aria-label`, `title` and `alt` for icon-only
+  controls and mark a nameless control `unnamed:true` instead of using its form
+  `name`.
+- `type` with `submit:true` sends Enter with its text and reports `submitted`,
+  `submitChanged` and the post-submit URL/title.
+- `bsb_wait_for` selector replies render `matchedVisibility`, `matchedBox` and
+  `ariaHidden` as structured fields and label the condition, without an empty
+  `expression:` line.
 
 ## [1.2.10] - 2026-11-20
 

@@ -31,19 +31,23 @@ export async function typePage({ target, text, submit, frame, forceActive: force
       throw fail('TYPE_NOT_APPLIED', typedValueDidNotLand(selector, wanted, frameTyped.value))
     }
     const activeElement = await readActiveElement(tabId, contextId)
+    const beforeSubmit = submit === true ? await pageMeta(tabId) : null
     if (submit === true) {
-      const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }
+      const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' }
       await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...key })
       await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     }
     await delay(300)
     const frameMeta = await pageMeta(tabId)
+    const submitChanged = submit === true && beforeSubmit
+      ? Boolean(frameMeta && (frameMeta.url !== beforeSubmit.url || frameMeta.title !== beforeSubmit.title))
+      : undefined
     const activeElementAfter = submit === true ? await readActiveElement(tabId, contextId) : undefined
     return finish({
       url: frameMeta?.url ?? '', title: frameMeta?.title ?? '', frameId: hit.frameId,
       selector: requestedSelector, matchedCount: resolved.matchedCount, resolvedSelector: selector, box: resolved.box,
       typed: frameTyped.value ?? undefined, valueAfter: frameTyped.value ?? undefined, valueForced: frameTyped.forced,
-      mode, activeElement: activeElement ?? undefined, ...(submit === true ? { activeElementAfter: activeElementAfter ?? undefined } : {}),
+      mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted: true, submitChanged, activeElementAfter: activeElementAfter ?? undefined } : {}),
     })
   }
   const requestedSelector = resolveTarget(target, tabId)
@@ -60,18 +64,34 @@ export async function typePage({ target, text, submit, frame, forceActive: force
     throw fail('TYPE_NOT_APPLIED', typedValueDidNotLand(selector, wanted, landed.value))
   }
   const activeElement = await readActiveElement(tabId)
+  const beforeSubmit = submit === true ? await pageMeta(tabId) : null
   if (submit === true) {
-    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }
+    // Enter without text is a keydown some forms never treat as a submit; the
+    // named-key path always sends text. Keep the two identical.
+    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' }
     await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...key })
     await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await delay(200)
+      const now = await pageMeta(tabId)
+      if (now && beforeSubmit && (now.url !== beforeSubmit.url || now.title !== beforeSubmit.title)) break
+    }
+  } else {
+    await delay(300)
   }
-  await delay(300)
   const meta = await pageMeta(tabId)
+  const submitted = submit === true
+  const submitChanged = submitted && beforeSubmit
+    ? Boolean(meta && (meta.url !== beforeSubmit.url || meta.title !== beforeSubmit.title))
+    : undefined
+  const submitHint = submitted && submitChanged === false
+    ? 'the Enter key was sent but the URL and title did not change; if this control needs a click to submit, press its submit button or use bsb_act key Enter'
+    : undefined
   const activeElementAfter = submit === true ? await readActiveElement(tabId) : undefined
   return finish({
     url: meta?.url ?? '', title: meta?.title ?? '',
     selector: requestedSelector, matchedCount: resolved.matchedCount, resolvedSelector: selector, box: resolved.box,
     typed: landed.value ?? undefined, valueAfter: landed.value ?? undefined, valueForced: landed.forced,
-    mode, activeElement: activeElement ?? undefined, ...(submit === true ? { activeElementAfter: activeElementAfter ?? undefined } : {}),
+    mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted, submitChanged, ...(submitHint ? { hint: submitHint } : {}), activeElementAfter: activeElementAfter ?? undefined } : {}),
   })
 }

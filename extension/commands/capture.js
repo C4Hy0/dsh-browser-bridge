@@ -3,7 +3,7 @@
 import { clickPage } from './input/click.js'
 import { requirePage } from './tabs.js'
 import { evaluate, evaluateInContext, frameContext, frameOrigin, pageMeta, rawSend, send, windowInfo } from '../lib/cdp.js'
-import { deepFindExpr } from '../lib/page.js'
+import { deepFindExpr, renderedSelectorExpr } from '../lib/page.js'
 import { pageVisibility } from '../lib/page-state.js'
 import { shared } from '../lib/state.js'
 import { clampInt, composeFilmstrip, cropPng, delay, fail, frameSignature, frameSize, imageStats, pngSize, preprocessPng, signatureDistance } from '../lib/util.js'
@@ -15,6 +15,7 @@ export async function prepareShot({ fullPage, selector, scale, frame, tabId: hin
   const tabId = await requirePage(hint)
   let target = null
   let frameId = null
+  let selectorInfo = null
   // A raw rect (viewport CSS px) crops anywhere on the page, not just to an
   // element: the caller may want one glyph of a canvas, a region of a chart, or
   // a slice of a long table that has no element of its own.
@@ -26,20 +27,31 @@ export async function prepareShot({ fullPage, selector, scale, frame, tabId: hin
   // selector crop keeps the historical 2x zoom. An explicit `scale` wins.
   const zoom = requestedZoom ? Math.min(Math.max(requestedZoom, 1), 6) : (hasSelector ? 2 : 1)
   if (hasSelector) {
+    const ctx = frame ? await frameContext(tabId, frame) : null
+    // Resolve like click/type/scroll: collect every match, drop zero-size
+    // duplicates, and capture the rendered one.
+    const resolveExpr = renderedSelectorExpr(selector)
+    const resolved = ctx
+      ? await evaluateInContext(tabId, ctx.contextId, resolveExpr).catch(() => null)
+      : await evaluate(tabId, resolveExpr).catch(() => null)
+    if (!resolved || resolved.rendered === 0) {
+      throw fail('TARGET_NOT_FOUND', `${selector} matches ${resolved?.matchedCount ?? 0} node(s) but none has a rendered box`)
+    }
+    const actual = resolved.selector
+    selectorInfo = { matchedCount: resolved.matchedCount, resolvedSelector: actual }
     const measure = `(() => {
-      const el = ${deepFindExpr(selector)};
+      const el = ${deepFindExpr(actual)};
       if (!el) return null;
       const r = el.getBoundingClientRect();
       return { x: r.x, y: r.y, width: r.width, height: r.height };
     })()`
-    const ctx = frame ? await frameContext(tabId, frame) : null
     const read = ctx ? () => evaluateInContext(tabId, ctx.contextId, measure) : () => evaluate(tabId, measure)
     const onScreen = (box, originX, originY) =>
       box && box.width > 0 && box.height > 0 &&
       box.x + originX + box.width > 0 && box.y + originY + box.height > 0 &&
       box.x + originX < view.width && box.y + originY < view.height
     let box = await read()
-    if (!box || box.width <= 0 || box.height <= 0) throw fail('TARGET_NOT_FOUND', 'no visible element matches ' + selector)
+    if (!box || box.width <= 0 || box.height <= 0) throw fail('TARGET_NOT_FOUND', 'no visible element matches ' + actual)
     let origin = ctx ? await frameOrigin(tabId, ctx.frame.frameId) : { x: 0, y: 0 }
     if (!onScreen(box, origin.x, origin.y)) {
       // Cropping needs the element inside the viewport, so bring it there and
@@ -49,11 +61,20 @@ export async function prepareShot({ fullPage, selector, scale, frame, tabId: hin
         await delay(150)
         origin = await frameOrigin(tabId, ctx.frame.frameId)
       } else {
-        await evaluate(tabId, `(() => { const el = ${deepFindExpr(selector)}; if (el) el.scrollIntoView({ block: 'center', inline: 'center' }); })()`)
-        await delay(150)
+        // An instant scroll plus a settle read: a smooth scroll or an in-flight
+        // anchor scroll otherwise captures an intermediate page region.
+        await evaluate(tabId, `(() => { const el = ${deepFindExpr(actual)}; if (el) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); })()`)
+        await delay(60)
+        let lastY = null
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          const y = await evaluate(tabId, 'Math.round(window.scrollY)').catch(() => null)
+          if (y !== null && y === lastY) break
+          lastY = y
+          await delay(50)
+        }
         box = await read()
       }
-      if (!onScreen(box, origin.x, origin.y)) throw fail('TARGET_NOT_FOUND', selector + ' could not be scrolled into view')
+      if (!onScreen(box, origin.x, origin.y)) throw fail('TARGET_NOT_FOUND', actual + ' could not be scrolled into view')
     }
     let x = box.x + origin.x
     let y = box.y + origin.y
@@ -95,7 +116,7 @@ export async function prepareShot({ fullPage, selector, scale, frame, tabId: hin
       viewHeight: view.height,
     }
   }
-  return { tabId, zoom, target, frameId, fullPage: fullPage === true }
+  return { tabId, zoom, target, frameId, fullPage: fullPage === true, ...(selectorInfo ?? {}) }
 }
 
 /** One PNG of a prepared shot: cropped to the target, or the viewport/page. */
@@ -849,6 +870,15 @@ export async function screenshotPage({ fullPage, selector, rect, scale, frame, t
   const held = shared.heldForced.has(tabId)
   const hidden = visibility === 'hidden' || held
   const prep = await prepareShot({ fullPage, selector, rect, scale, frame, tabId })
+  if (prep.target) {
+    const plannedWidth = Math.round(prep.target.width * prep.zoom)
+    const plannedHeight = Math.round(prep.target.height * prep.zoom)
+    const maxDimension = 16384
+    const maxPixels = 48000000
+    if (plannedWidth > maxDimension || plannedHeight > maxDimension || plannedWidth * plannedHeight > maxPixels) {
+      throw fail('CAPTURE_TOO_LARGE', `capture would be ${plannedWidth}x${plannedHeight} px (${prep.target.width}x${prep.target.height} CSS px at scale ${prep.zoom}); pass scale:1 or a rect, or capture a smaller selector`)
+    }
+  }
   // A capture never activates a tab or raises a window. A hidden page is shot
   // through captureBeyondViewport instead, which renders it without a compositor
   // frame and without changing what the user sees. `hidden` and `visibility` are
@@ -861,7 +891,7 @@ export async function screenshotPage({ fullPage, selector, rect, scale, frame, t
     const png = await preprocessPng(raw, preprocess)
     const size = pngSize(png)
     const scale = prep.target && prep.target.width > 0 ? size.width / prep.target.width : undefined
-    return { url: meta?.url ?? '', title: meta?.title ?? '', width: size.width, height: size.height, scale, pngBase64: png, frameId: prep.frameId, preprocessed: png !== raw || undefined, hidden, visibility, ...(held ? { held: true } : {}) }
+    return { url: meta?.url ?? '', title: meta?.title ?? '', width: size.width, height: size.height, scale, pngBase64: png, frameId: prep.frameId, preprocessed: png !== raw || undefined, hidden, visibility, ...(held ? { held: true } : {}), ...(prep.matchedCount !== undefined ? { matchedCount: prep.matchedCount, resolvedSelector: prep.resolvedSelector } : {}) }
   }
   const gap = Math.min(Math.max(Math.trunc(Number(intervalMs)) || 150, 0), 2000)
   const shots = []
@@ -888,6 +918,7 @@ export async function screenshotPage({ fullPage, selector, rect, scale, frame, t
     hidden,
     visibility,
     ...(held ? { held: true } : {}),
+    ...(prep.matchedCount !== undefined ? { matchedCount: prep.matchedCount, resolvedSelector: prep.resolvedSelector } : {}),
   }
   } finally {
     if (origin) {

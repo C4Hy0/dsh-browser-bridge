@@ -34,7 +34,10 @@ export function keyTextVerification(before, after, prefix, sent) {
   // A shorter document is never a success shape, even when the typed prefix is
   // present: that is the one symptom the Docs report had, and only the caller
   // can decide whether a replaced selection was intended.
-  if (after.textLen < before.textLen) {
+  // A plain input/textarea is measured by its value now; a shortening there is
+  // the intended select-all replace. The destructive-edit guard belongs to
+  // contenteditable editors and the document mirror.
+  if (after.textLen < before.textLen && before.source !== 'value') {
     throw fail(
       'EDITOR_LOST_TEXT',
       `key text left the document shorter: ${sent} key(s) were sent and the visible document text went ${before.textLen} -> ${after.textLen} characters. `

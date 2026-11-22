@@ -87,7 +87,7 @@ export const fingerprintChanged = (before, after) => {
     || before.title !== after.title
     || before.elementCount !== after.elementCount
     || before.textLen !== after.textLen
-    || before.active !== after.active
+    || before.formState !== after.formState
 }
 
 /**

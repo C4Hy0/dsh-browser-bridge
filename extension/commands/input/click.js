@@ -197,16 +197,27 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   // Ambiguity is a real trap on dense pages (a bare "button" hits the wrong one);
   // surface how many elements the selector matched so the caller can narrow it.
   const matched = await evaluate(tabId, `(() => { try { return document.querySelectorAll(${JSON.stringify(selector)}).length } catch { return 1 } })()`)
+  // Describe the control before the press. A client-side pager re-renders the
+  // same node with a new label, so a post-press read names the wrong control.
+  const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined }; } catch { return null } })()`)
   const beforeClick = await pageMeta(tabId)
   const beforePrint = await snapshotBefore()
   const openedSince = Date.now()
   const taps = await pressAt(tabId, { x: box.x, y: box.y }, count, button)
   await delay(400)
   let meta = await pageMeta(tabId)
+  // A client-side navigation can commit after the 400 ms settle. Wait a little
+  // for the URL to change so the reply's url/title match the element's moment.
+  if (beforeClick?.url && meta?.url === beforeClick.url) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await delay(200)
+      const next = await pageMeta(tabId)
+      if (next?.url && next.url !== beforeClick.url) { meta = next; break }
+    }
+  }
   const followed = await followMapArea(tabId, box.x, box.y, beforeClick?.url, meta?.url)
   if (followed) meta = (await pageMeta(tabId)) ?? meta
   const opened = recentCreatedTab(tabId, openedSince)
-  const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined }; } catch { return null } })()`)
   return finish({
     url: meta?.url ?? '', title: meta?.title ?? '', matchedCount: matched, element: described ?? undefined,
     clickedAt: { x: box.x, y: box.y }, clicks: taps, windowRestored: layout.restored,
