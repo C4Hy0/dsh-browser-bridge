@@ -18,8 +18,8 @@ observation, and script evaluation.
 ## Requirements
 
 - DeepSeek Harness 0.2.x.
-- Chrome or Edge 116 or newer. Other Chromium browsers work; Firefox does not.
-- The extension is loaded unpacked. There is no store listing.
+- Chrome or Edge 116 or newer.
+- The extension is loaded unpacked.
 
 ## Install
 
@@ -57,8 +57,7 @@ The plugin row runs on the host. It listens on port 8791.
 The plugin page shows the connected browsers, the extension download, and the
 pairing link. After pairing, the popup shows Connected and the browser appears
 under Connected browsers. That means the extension and the host are talking: the
-agent's tools now act on that browser. The tools are the agent's, not a user
-command.
+agent's tools now act on that browser.
 
 ![Browser Bridge plugin page](docs/images/plugin-page.png)
 
@@ -91,12 +90,11 @@ replaced.
 
 ## Tools
 
-The plugin registers ten tools for the agent. You do not call them from a shell;
-they appear in the agent's tool list.
+The plugin registers ten tools for the agent.
 
 | Tool | What it does |
 | --- | --- |
-| `bsb_browsers` | Lists connected browsers, the default target, and whether each one is polling. Start here when a call reports no browser. |
+| `bsb_browsers` | Lists connected browsers, the default target, and whether each one is polling. |
 | `bsb_open` | Opens a URL and makes it the tracked tab. The new tab stays in the background unless `activate: true`. |
 | `bsb_tabs` | Lists, adopts, reloads, or closes tabs. |
 | `bsb_read` | Reads the page. `mode: "text"` returns visible text and interactive elements with `@eN` refs; `"rows"` returns selector matches as structured rows; `"html"` returns one element's `outerHTML`. |
