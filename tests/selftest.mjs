@@ -1070,6 +1070,13 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.equal(cardKey, packageName, 'client.js registers the plugin page card under a different key than the package name')
   }
 
+  // The two 1.2.17 follow-ups.
+  {
+    assert.ok(/verifiedNoOp/.test(workerSource) && /return verifiedNoOp \? \{ \.\.\.success, applied: false \}/.test(workerSource), 'a verified no-op can be applied:true again')
+    assert.ok(/attempt < 16/.test(workerSource) && /delay\(250\)/.test(workerSource), 'the post-submit wait is under 4 s again')
+    console.log('ok  click no-op and the 4 s submit wait are pinned')
+  }
+
   // Ticket batch 2026-11-21 0155: capture, click, editor, observe, read, submit, wait.
   {
     assert.ok(/renderedSelectorExpr/.test(workerSource) && /CAPTURE_TOO_LARGE/.test(workerSource) && /behavior: 'instant'/.test(workerSource), 'capture lost rendered resolution, the size guard or the instant scroll')

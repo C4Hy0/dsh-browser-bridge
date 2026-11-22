@@ -71,8 +71,10 @@ export async function typePage({ target, text, submit, frame, forceActive: force
     const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' }
     await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...key })
     await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...key })
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      await delay(200)
+    // OSM commits the geocoded route URL about 3 s after Enter. One second was
+    // too short and reported submitChanged:false for a submit that worked.
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      await delay(250)
       const now = await pageMeta(tabId)
       if (now && beforeSubmit && (now.url !== beforeSubmit.url || now.title !== beforeSubmit.title)) break
     }

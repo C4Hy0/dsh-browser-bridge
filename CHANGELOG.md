@@ -73,6 +73,10 @@ version is the manifest version.
 - `bsb_wait_for` selector replies render `matchedVisibility`, `matchedBox` and
   `ariaHidden` as structured fields and label the condition, without an empty
   `expression:` line.
+- Click `verify:true` keeps `applied:false` for a verified no-op after the input
+  success wrapper, which otherwise stamps `applied:true`.
+- `type submit:true` waits up to 4 s for a post-submit URL change, so a route
+  that commits about 3 s after Enter reports `submitChanged:true`.
 
 ## [1.2.10] - 2026-11-20
 

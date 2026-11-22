@@ -22,6 +22,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   const snapshotBefore = async () => (wantsVerify ? pageFingerprint(tabId) : undefined)
   const finish = async (reply, beforePrint) => {
     let merged = reply
+    let verifiedNoOp = false
     if (wantsVerify) {
       const afterPrint = await pageFingerprint(tabId)
       const changed = fingerprintChanged(beforePrint, afterPrint)
@@ -31,12 +32,15 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
           // "applied" means the press had the effect the caller asked for. A
           // verified no-op is a dispatched press with no effect, and the two
           // fields must not contradict each other.
+          verifiedNoOp = true
           merged = { ...merged, applied: false, dispatched: true, hint: CLICK_UNCHANGED_HINT }
         }
       }
     }
     if (forced) await clearForced(tabId, forced)
-    return { ...merged, ...inputSuccess(visibility, forced) }
+    const success = { ...merged, ...inputSuccess(visibility, forced) }
+    // inputSuccess always says applied:true; a verified no-op must win.
+    return verifiedNoOp ? { ...success, applied: false } : success
   }
   // Batch mode: a grid of tiles needs dozens of presses; one call keeps the
   // sequence tight and lets a single "select all these" request stay human-paced.
