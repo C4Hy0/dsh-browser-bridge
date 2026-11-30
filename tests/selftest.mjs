@@ -1076,6 +1076,8 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/timeoutMs: BRIDGE_TIMEOUT_MS/.test(toolsSource), 'a tool still passes the watchdog budget to the bridge')
     assert.ok(/entry\.queue\.splice/.test(bridgeSource) && /!this\.#pending\.has\(command\.id\)/.test(bridgeSource), 'timed-out commands can stay queued again')
     assert.ok(/behind on commands \(\$\{entry\.queue\.length\} queued\)/.test(bridgeSource), 'BUSY no longer names the queue depth')
+    assert.ok(/const remaining = timeoutMs - \(Date\.now\(\) - startedAt\)/.test(bridgeSource) && /\}, remaining\)/.test(bridgeSource), 'the live wait is not counted against the command budget')
+    assert.ok(/ignored: true/.test(bridgeSource) && !/409, \{ ok: false, error: 'unknown command id' \}/.test(bridgeSource), 'a late command result still returns 409')
     assert.ok(/requestedMs/.test(toolsSource) && /capped: true/.test(toolsSource), 'the wait ms cap is silent again')
     assert.ok(/Plain delay in ms, up to 25000/.test(toolsSource), 'the wait ms description lost its cap')
     assert.ok(/params\.newTab === true/.test(workerSource) && /tabs-list:/.test(workerSource), 'open and tabs share one global chain again')

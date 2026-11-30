@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const PROTOCOL = 2
-export const VERSION = '1.2.19'
+export const VERSION = '1.2.20'
 
 /** Messages this class throws carry a stable code the tools pass through. */
 /**
@@ -285,6 +285,7 @@ export class Bridge {
    */
   send(method, params = {}, { browser, timeoutMs = 28000 } = {}) {
     const run = async () => {
+      const startedAt = Date.now()
       if (this.#disposed) throw new BridgeError('CLOSED', 'the browser-bridge plugin was unloaded')
       const id = this.#resolveBrowser(browser)
       const entry = this.#browsers.get(id)
@@ -302,6 +303,12 @@ export class Bridge {
           'NO_BROWSER',
           `${entry.label || id} has not polled for ${silence}s; the page is probably reloading or busy (a dev-server reload, heavy canvas work, a long recording). Retry in a few seconds — if it persists, check that the tab is open.`,
         )
+      }
+      // The wait for a live browser counts against the command budget: the
+      // 6 s wait plus a fresh 28 s timer would outlive the 30 s tool watchdog.
+      const remaining = timeoutMs - (Date.now() - startedAt)
+      if (remaining <= 0) {
+        throw new BridgeError('NO_BROWSER', `the browser did not become live within ${Math.round(timeoutMs / 1000)}s; the command was not sent. Bring the browser back and retry.`)
       }
       if (entry.queue.length >= MAX_QUEUE) throw new BridgeError('BUSY', `the browser is behind on commands (${entry.queue.length} queued); retry`)
       // Validate BEFORE creating the command promise. A throw after the promise
@@ -339,7 +346,7 @@ export class Bridge {
           if (queuedIndex !== -1) entry.queue.splice(queuedIndex, 1)
           this.#pending.delete(commandId)
           reject(new BridgeError('BUSY_TIMEOUT', `the browser did not answer "${method}" within ${Math.round(timeoutMs / 1000)}s; it may still run. Read the page before retrying.`))
-        }, timeoutMs)
+        }, remaining)
         this.#pending.set(commandId, { resolve, reject, timer, method, browser: id })
       })
       // Belt and braces: even if a later line throws, the promise is handled.
@@ -579,7 +586,10 @@ export class Bridge {
       let body
       try { body = JSON.parse(raw) } catch { return json(res, 400, { ok: false }) }
       const pending = this.#pending.get(String(body?.id))
-      if (!pending) return json(res, 409, { ok: false, error: 'unknown command id' })
+      // A late result is normal after a timeout: the caller already got the
+      // typed may-still-run reply, and the command's pending record is gone.
+      // Accept and ignore it instead of logging a 409 in the extension console.
+      if (!pending) return json(res, 200, { ok: true, ignored: true })
       this.#pending.delete(String(body.id))
       clearTimeout(pending.timer)
       const entry = this.#browsers.get(pending.browser)

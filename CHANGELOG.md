@@ -86,6 +86,11 @@ version is the manifest version.
   cap shortens a delay, and its description states the cap.
 - `bsb_open {newTab:true}` runs concurrently and `bsb_tabs {action:"list"}`
   bypasses the global chain, so a burst of opens no longer starves the tab list.
+- The wait for a live browser counts against the bridge budget, so the not-live
+  path still returns the typed `BUSY_TIMEOUT` inside the 30 s watchdog.
+- A late command result (the command already timed out and its pending record is
+  gone) is accepted and ignored with 200 instead of a 409 unknown-command-id in
+  the extension console.
 
 ## [1.2.10] - 2026-11-20
 
