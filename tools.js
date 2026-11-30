@@ -19,12 +19,30 @@ const lossless = (value) => String(value).replace(/[\uD800-\uDBFF](?![\uDC00-\uD
 const MAX_CHARS = 30000
 const MAX_ELEMENTS = 200
 // Slow page work should finish in one call instead of forcing retries and
-// shell sleeps. The tool watchdog is 90 s, the bridge budget 80 s and the
-// extension command ceiling 175 s; the capture tool gets 195 s so a bulk sheet
-// can finish inside its 180 s bridge budget.
-const TIMEOUT_MS = 90000
-const BRIDGE_TIMEOUT_MS = 80000
-const CAPTURE_TIMEOUT_MS = 195000
+// shell sleeps. The budgets derive from the row's `timeoutMs` (the bridge
+// budget, default 80000): the tool watchdog is the bridge budget plus 10 s, the
+// capture tool plus 115 s and its sheet plus 100 s. The defaults give the
+// 90 / 80 / 195 / 180 values.
+let TIMEOUT_MS = 90000
+let BRIDGE_TIMEOUT_MS = 80000
+let CAPTURE_TIMEOUT_MS = 195000
+let SHEET_TIMEOUT_MS = 180000
+let WAIT_TIMEOUT_MAX = 70000
+let WAIT_MS_MAX = 80000
+
+/** Derive the budgets from the plugin row's `timeoutMs` (the bridge budget). */
+export function configureTools({ timeoutMs } = {}) {
+  const requested = Number(timeoutMs)
+  const budget = Number.isFinite(requested) && requested > 0
+    ? Math.min(Math.max(Math.trunc(requested), 5000), 170000)
+    : 80000
+  BRIDGE_TIMEOUT_MS = budget
+  TIMEOUT_MS = budget + 10000
+  CAPTURE_TIMEOUT_MS = budget + 115000
+  SHEET_TIMEOUT_MS = budget + 100000
+  WAIT_TIMEOUT_MAX = Math.max(200, Math.min(70000, budget - 10000))
+  WAIT_MS_MAX = Math.max(1000, Math.min(80000, TIMEOUT_MS - 10000))
+}
 
 const input = (properties, required = []) => ({
   type: 'object',
@@ -315,7 +333,8 @@ function renderBrowsers(_args, value) {
  * @param ctx - needs `tools`.
  * @param bridge - transport shared by every tool.
  */
-export function registerTools(ctx, bridge) {
+export function registerTools(ctx, bridge, options = {}) {
+  configureTools(options)
   // The worker answers "No page is open; call bsb_open first" whenever nothing is
   // tracked — even when tabs are open and only need adopting. That advice sent an
   // agent hunting for a new page instead of running bsb_tabs action:"use".
@@ -420,7 +439,7 @@ export function registerTools(ctx, bridge) {
     parameters: input({
       action: { type: 'string', enum: ['list', 'use', 'reload', 'close'], description: 'Defaults to list.' },
       tabId: { type: 'number', description: 'Required for action use/close; optional for reload (defaults to the tracked tab).' },
-      confirm: { type: 'boolean', description: 'close: set true to close a tab opened by another session. Without it a cross-session close fails TAB_NOT_OWNED.' },
+      confirm: { type: 'boolean', description: 'close: set true to close a tab opened by another session, and to accept a beforeunload "Leave site?" prompt so the tab closes. Without it a cross-session close fails TAB_NOT_OWNED and a beforeunload close fails BEFOREUNLOAD.' },
       activate: { type: 'boolean', description: 'use: bring the tab to the front (default true).' },
       browser: browserProperty,
     }),
@@ -472,6 +491,14 @@ export function registerTools(ctx, bridge) {
             },
           },
           closed: { type: 'boolean' },
+          dialog: {
+            type: 'object',
+            properties: {
+              type: { type: 'string' },
+              message: { type: 'string' },
+            },
+          },
+          beforeUnloadAccepted: { type: 'boolean' },
         },
       },
       render: (args, value) => (Array.isArray(value?.tabs)
@@ -491,7 +518,14 @@ export function registerTools(ctx, bridge) {
                 ...(value?.navigationError ? [`navigation error: ${value.navigationError}${typeof value.httpStatus === 'number' && value.httpStatus > 0 ? ` (HTTP ${value.httpStatus})` : ''}`] : []),
                 ...(value?.reason ? [`reason: ${value.reason}`] : []),
               ].join('\n'))]
-            : jsonRender(value)),
+            : stringArg(args, 'action') === 'close'
+              ? [textBlock([
+                  `${value?.closed ? 'closed' : 'not closed'} tab ${value?.tabId}`,
+                  ...(value?.dialog ? [`beforeunload: ${value.dialog.message ? JSON.stringify(value.dialog.message) : value.dialog.type} (Leave accepted)`] : []),
+                  ...(value?.nextTracked ? [`next tracked: ${value.nextTracked}`] : []),
+                  ...(value?.hint ? [`hint: ${value.hint}`] : []),
+                ].join('\n'))]
+              : jsonRender(value)),
     },
     timeoutMs: TIMEOUT_MS,
     async execute(args, exec) {
@@ -863,7 +897,7 @@ export function registerTools(ctx, bridge) {
           },
           // A sheet is a bulk read: one capture per match on a tall page can
           // legitimately outlast the usual tool timeout.
-          { browser, timeoutMs: 180000 },
+          { browser, timeoutMs: SHEET_TIMEOUT_MS },
         )
         const data = Buffer.from(String(raw?.pngBase64 ?? ''), 'base64')
         if (data.length === 0) throw new Error('the browser returned no image data')
@@ -946,13 +980,13 @@ export function registerTools(ctx, bridge) {
       url: { type: 'string', description: 'Substring the URL must contain.' },
       expression: { type: 'string', description: 'Read-only JS expression; succeeds when truthy.' },
       network: { type: 'string', description: 'Completed request URL substring or /regex/.' },
-      ms: { type: 'number', description: 'Plain delay in ms, up to 80000; no page read. A longer request is capped and the reply reports capped:true and requestedMs.' },
+      ms: { type: 'number', description: `Plain delay in ms, up to ${WAIT_MS_MAX}; no page read. A longer request is capped and the reply reports capped:true and requestedMs.` },
       gone: { type: 'boolean', description: 'Invert the selector test.' },
       enabled: { type: 'boolean', description: 'selector: also require it enabled.' },
       visible: { type: 'boolean', description: 'selector: only match a node that is actually visible: a non-zero box, not display:none or visibility:hidden, and no aria-hidden ancestor. Default false.' },
       stable: { type: 'boolean', description: 'selector: also require the box to stop moving.' },
       stableMs: { type: 'number', description: 'stable: how long it must hold still (default 400).' },
-      timeoutMs: { type: 'number', description: 'Max wait, 200-70000 (default 10000).' },
+      timeoutMs: { type: 'number', description: `Max wait, 200-${WAIT_TIMEOUT_MAX} (default 10000).` },
       pollMs: { type: 'number', description: 'Re-check interval, 10-1000 (default 150).' },
       firstSelector: { type: 'string', description: 'Press this selector before waiting.' },
       firstText: { type: 'string', description: 'Press this visible text before waiting.' },
@@ -1072,7 +1106,7 @@ export function registerTools(ctx, bridge) {
         .some((key) => typeof args?.[key] === 'string' && args[key].length > 0)
       if (Number.isFinite(delayMs) && delayMs > 0 && !hasCondition) {
         const requested = Math.max(0, Math.trunc(delayMs))
-        const capped = Math.min(requested, 80000)
+        const capped = Math.min(requested, WAIT_MS_MAX)
         const started = Date.now()
         await new Promise((resolve) => setTimeout(resolve, capped))
         const elapsed = Date.now() - started
@@ -1100,7 +1134,7 @@ export function registerTools(ctx, bridge) {
           visible: args?.visible === true,
           stable: args?.stable === true,
           stableMs: args?.stableMs,
-          timeoutMs: args?.timeoutMs,
+          timeoutMs: clampInt(args?.timeoutMs, 10000, 200, WAIT_TIMEOUT_MAX),
           pollMs: args?.pollMs,
           firstSelector: stringArg(args, 'firstSelector'),
           firstText: stringArg(args, 'firstText'),

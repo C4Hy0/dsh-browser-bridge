@@ -96,6 +96,13 @@ version is the manifest version.
   capture tool 195 s (a sheet keeps its 180 s bridge budget). `bsb_wait_for`
   accepts `timeoutMs` up to 70 s and `ms` up to 80 s, so agents no longer need to
   retry or shell-sleep between waits.
+- The plugin row accepts `timeoutMs` (the bridge budget, default 80000, range
+  5000-170000); the tool watchdog, capture tool, sheet budget and wait caps are
+  derived from it instead of being fixed.
+- `bsb_tabs close` with `confirm:true` accepts a beforeunload "Leave site?"
+  prompt and force-closes the tab, reporting the prompt in the reply. Without
+  `confirm` the close fails fast with `BEFOREUNLOAD` and the prompt instead of
+  waiting out the bridge budget.
 
 ## [1.2.10] - 2026-11-20
 

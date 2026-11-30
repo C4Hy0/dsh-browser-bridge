@@ -1072,19 +1072,30 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
 
   // Timeout delivery, wait caps and the open/tabs scheduler.
   {
-    assert.ok(/const BRIDGE_TIMEOUT_MS = 80000/.test(toolsSource), 'the bridge budget is not below the 90 s tool watchdog')
+    assert.ok(/let BRIDGE_TIMEOUT_MS = 80000/.test(toolsSource), 'the bridge budget is not below the 90 s tool watchdog')
     assert.ok(/timeoutMs: BRIDGE_TIMEOUT_MS/.test(toolsSource), 'a tool still passes the watchdog budget to the bridge')
     assert.ok(/entry\.queue\.splice/.test(bridgeSource) && /!this\.#pending\.has\(command\.id\)/.test(bridgeSource), 'timed-out commands can stay queued again')
     assert.ok(/behind on commands \(\$\{entry\.queue\.length\} queued\)/.test(bridgeSource), 'BUSY no longer names the queue depth')
     assert.ok(/const remaining = timeoutMs - \(Date\.now\(\) - startedAt\)/.test(bridgeSource) && /\}, remaining\)/.test(bridgeSource), 'the live wait is not counted against the command budget')
     assert.ok(/ignored: true/.test(bridgeSource) && !/409, \{ ok: false, error: 'unknown command id' \}/.test(bridgeSource), 'a late command result still returns 409')
     assert.ok(/requestedMs/.test(toolsSource) && /capped: true/.test(toolsSource), 'the wait ms cap is silent again')
-    assert.ok(/Plain delay in ms, up to 80000/.test(toolsSource), 'the wait ms description lost its cap')
+    assert.ok(/Plain delay in ms, up to \$\{WAIT_MS_MAX\}/.test(toolsSource), 'the wait ms description lost its cap')
     assert.ok(/params\.newTab === true/.test(workerSource) && /tabs-list:/.test(workerSource), 'open and tabs share one global chain again')
-    assert.ok(/const CAPTURE_TIMEOUT_MS = 195000/.test(toolsSource) && /timeoutMs: CAPTURE_TIMEOUT_MS/.test(toolsSource), 'the capture tool lost its long budget')
+    assert.ok(/let CAPTURE_TIMEOUT_MS = 195000/.test(toolsSource) && /timeoutMs: CAPTURE_TIMEOUT_MS/.test(toolsSource), 'the capture tool lost its long budget')
+    assert.ok(/export function configureTools/.test(toolsSource) && /SHEET_TIMEOUT_MS/.test(toolsSource) && /WAIT_TIMEOUT_MAX/.test(toolsSource), 'the budgets are not derived from the configurable timeoutMs')
+    assert.ok(/registerTools\(ctx, bridge, options = \{\}\)/.test(toolsSource), 'registerTools no longer accepts the configurable budget options')
     assert.ok(/180000/.test(workerSource) && /175000/.test(workerSource), 'the extension command ceilings are back to 45/30 s')
     assert.ok(/\|\| 10000, 200\), 70000\)/.test(workerSource), 'the wait timeout is still capped at 25 s')
     console.log('ok  bridge budget, orphan removal, wait cap and open/tabs scheduling are pinned')
+  }
+
+  // Beforeunload force close.
+  {
+    assert.ok(/shared\.closing\.set\(/.test(workerSource) && /BEFOREUNLOAD/.test(workerSource), 'closeTab no longer forces through a beforeunload dialog')
+    assert.ok(/closing\?\.confirm === true/.test(workerSource), 'the dialog handler no longer accepts Leave for a confirmed close')
+    assert.ok(/beforeUnloadAccepted/.test(toolsSource) && /action'\) === 'close'/.test(toolsSource), 'bsb_tabs does not report the beforeunload close')
+    assert.ok(/accept a beforeunload/.test(toolsSource), 'the bsb_tabs confirm description lost the beforeunload force')
+    console.log('ok  the beforeunload force close is pinned')
   }
 
   // The two 1.2.17 follow-ups.
@@ -1127,7 +1138,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/scheduleCommand\(command, endpoint, me\.id\)/.test(workerSource), 'the poll loop awaits a command again')
     assert.ok(/bulk && chars\.length > 200/.test(workerSource) && /return 'insertText'/.test(workerSource), 'long editable text is back on the per-character path')
     assert.ok(/mode, activeElement/.test(workerSource) || /mode:\s/.test(workerSource), 'the type reply no longer reports its mode')
-    assert.ok(/const TIMEOUT_MS = 90000/.test(toolsSource), 'the tool budget no longer clears the harness watchdog')
+    assert.ok(/let TIMEOUT_MS = 90000/.test(toolsSource), 'the tool budget no longer clears the harness watchdog')
     console.log('ok  per-tab scheduling and the bulk type path are pinned')
   }
 
@@ -1141,7 +1152,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/checkedAfter/.test(workerSource), 'set still reports the pre-write state')
     assert.ok(/tabId: \{ type: 'number', description: 'Navigate this tab/.test(toolsSource), 'bsb_open tabId is missing from the schema')
     assert.ok(/positive scrolls down/.test(toolsSource), 'the wheel sign description is wrong')
-    assert.ok(/const TIMEOUT_MS = 90000/.test(toolsSource), 'the tool timeout still races the harness watchdog')
+    assert.ok(/let TIMEOUT_MS = 90000/.test(toolsSource), 'the tool timeout still races the harness watchdog')
     console.log('ok  text and selector targeting, post-action state and tool contracts are pinned')
   }
 
@@ -1149,6 +1160,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
   // stays short, and it does not point readers into docs/.
   {
     const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+    assert.ok(/\| `timeoutMs` \| 80000 \|/.test(readme), 'the README does not document the timeoutMs config')
     const images = [
       ...readme.matchAll(/(?:src|srcset)="([^"]+)"/g),
       ...readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g),
@@ -1424,6 +1436,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
   const skillText = await readFile(skillUrl, 'utf8')
   assert.match(skillText, /^---\r?\n[\s\S]*?name: browser-bridge/, 'bundled skill has no browser-bridge frontmatter')
   const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8')
+  assert.ok(/timeoutMs: config\?\.timeoutMs/.test(indexSource), 'the row timeoutMs never reaches the tool budgets')
   assert.ok(/readBundledSkill\(join\(here, 'skill', 'browser-bridge', 'SKILL\.md'\)\)/.test(indexSource), 'plugin does not load the bundled skill')
   assert.ok(/ctx\.inject\(\['skills'\]/.test(indexSource), 'plugin does not wait for the skill service')
   assert.ok(/skills\.register\(\{/.test(indexSource), 'plugin does not register the bundled skill')
@@ -1552,7 +1565,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/BSB-20261119-0120/.test(workerSource) && /DIALOG_STATE_UNKNOWN/.test(workerSource), 'pixels sweep or the lapsed dialog guard regressed')
     assert.ok(/Page\.frameNavigated/.test(workerSource) && /shared\.uploads\.set/.test(workerSource), 'navigation does not clear the dialog, or uploads cannot restore')
     assert.ok(/previous selection was restored/.test(workerSource), 'a failed upload no longer restores the last good paths')
-    assert.ok(/BUSY_TIMEOUT/.test(workerSource) && /const TIMEOUT_MS = 90000/.test(toolsSource), 'timeouts no longer carry BUSY_TIMEOUT below the harness watchdog')
+    assert.ok(/BUSY_TIMEOUT/.test(workerSource) && /let TIMEOUT_MS = 90000/.test(toolsSource), 'timeouts no longer carry BUSY_TIMEOUT below the harness watchdog')
     console.log('ok  saveTo resolves and the wheel polls for movement')
   }
 

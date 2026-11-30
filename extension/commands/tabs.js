@@ -206,26 +206,55 @@ export async function requirePage(hint) {
 }
 
 /** Close one tab by id — for cleaning up tabs an earlier session left behind. */
-export async function closeTab({ tabId }) {
+export async function closeTab({ tabId, confirm }) {
   const id = Number(tabId)
   if (!Number.isInteger(id)) throw fail('BAD_ARGUMENT', 'tabId must be a number')
   const tracked = await getTrackedId()
-  await chrome.tabs.remove(id)
-  shared.refs.delete(id)
-  if (tracked !== id) return { tabId: id, closed: true, tracked: false }
-  // Closing the tracked tab used to leave no page tracked, so the documented
-  // housekeeping action broke every later call. Fall back to a scriptable tab.
-  const tabs = await chrome.tabs.query({}).catch(() => [])
-  const candidates = (tabs ?? []).filter((tab) => tab.id !== id && !isInternalUrl(tab.url))
-  const next = candidates.find((tab) => tab.active) ?? candidates[0]
-  if (next) {
-    await trackId(next.id)
-    return { tabId: id, closed: true, tracked: true, nextTracked: next.id }
-  }
-  await chrome.storage.local.remove('tabId')
-  return {
-    tabId: id, closed: true, tracked: true, nextTracked: null,
-    hint: 'the tracked tab was closed and no scriptable tab remains; call bsb_open to open one',
+  const force = confirm === true
+  shared.closing.set(id, { confirm: force, at: Date.now() })
+  let dialog
+  let dialogReply = {}
+  try {
+    // Attach so a beforeunload dialog reaches the dialog handler. Without a
+    // session the close waits on a prompt that nothing can answer.
+    await attachTab(id).catch(() => undefined)
+    try {
+      await chrome.tabs.remove(id)
+    } catch (error) {
+      dialog = shared.dialogs.get(id)
+      if (dialog?.type === 'beforeunload') {
+        throw fail('BEFOREUNLOAD', `closing tab ${id} was blocked by a beforeunload dialog${dialog.message ? ': ' + JSON.stringify(dialog.message) : ''}. Pass confirm:true to accept Leave and close it.`)
+      }
+      throw error
+    }
+    const remaining = await chrome.tabs.get(id).catch(() => undefined)
+    if (remaining) {
+      dialog = shared.dialogs.get(id)
+      throw fail('BEFOREUNLOAD', `tab ${id} is still open${dialog?.message ? ` (beforeunload prompt: ${JSON.stringify(dialog.message)})` : ''}. Pass confirm:true to accept Leave and close it.`)
+    }
+    dialog = dialog ?? shared.dialogs.get(id)
+    shared.dialogs.delete(id)
+    if (dialog?.type === 'beforeunload') {
+      dialogReply = { dialog: { type: dialog.type, message: dialog.message }, beforeUnloadAccepted: force }
+    }
+    shared.refs.delete(id)
+    if (tracked !== id) return { tabId: id, closed: true, tracked: false, ...dialogReply }
+    // Closing the tracked tab used to leave no page tracked, so the documented
+    // housekeeping action broke every later call. Fall back to a scriptable tab.
+    const tabs = await chrome.tabs.query({}).catch(() => [])
+    const candidates = (tabs ?? []).filter((tab) => tab.id !== id && !isInternalUrl(tab.url))
+    const next = candidates.find((tab) => tab.active) ?? candidates[0]
+    if (next) {
+      await trackId(next.id)
+      return { tabId: id, closed: true, tracked: true, nextTracked: next.id, ...dialogReply }
+    }
+    await chrome.storage.local.remove('tabId')
+    return {
+      tabId: id, closed: true, tracked: true, nextTracked: null, ...dialogReply,
+      hint: 'the tracked tab was closed and no scriptable tab remains; call bsb_open to open one',
+    }
+  } finally {
+    shared.closing.delete(id)
   }
 }
 

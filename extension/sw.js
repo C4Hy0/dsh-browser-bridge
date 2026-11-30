@@ -394,7 +394,11 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
   if (method !== 'Page.javascriptDialogOpening' || tabId == null) return
   shared.dialogs.set(source.tabId, { type: params.type, message: params.message, at: Date.now() })
-  rawSend(source.tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => undefined)
+  // A beforeunload dialog is the "Leave site?" prompt. A close with confirm:true
+  // answers Leave; every other dialog keeps the old cancel behaviour.
+  const closing = shared.closing.get(source.tabId)
+  const accept = params.type === 'beforeunload' && closing?.confirm === true
+  rawSend(source.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => undefined)
 })
 
 // ---------------------------------------------------------------------------
