@@ -18,9 +18,10 @@ const lossless = (value) => String(value).replace(/[\uD800-\uDBFF](?![\uDC00-\uD
 
 const MAX_CHARS = 30000
 const MAX_ELEMENTS = 200
-// Below the harness's 35 s tool watchdog, so the typed BUSY_TIMEOUT wins
-// instead of a bare "tool call timed out" whose effect may already have landed.
+// The DSH tool watchdog is 30 s. The bridge budget is lower, so its typed
+// BUSY_TIMEOUT wins the race instead of the bare harness string.
 const TIMEOUT_MS = 30000
+const BRIDGE_TIMEOUT_MS = 28000
 
 const input = (properties, required = []) => ({
   type: 'object',
@@ -495,22 +496,22 @@ export function registerTools(ctx, bridge) {
       const action = stringArg(args, 'action') ?? 'list'
       const browser = stringArg(args, 'browser')
       const activate = args?.activate
-      if (action === 'list') return bridge.send('tabs', {}, { browser, timeoutMs: TIMEOUT_MS })
+      if (action === 'list') return bridge.send('tabs', {}, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       const tabId = args?.tabId
       // reload defaults to the tracked page in the worker; demanding an id here
       // made the documented default unreachable (the schema still says optional).
       if (action === 'reload') {
         const params = { action: 'reload' }
         if (typeof tabId === 'number') params.tabId = tabId
-        return bridge.send('tabs', params, { browser, timeoutMs: TIMEOUT_MS })
+        return bridge.send('tabs', params, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       }
       if (typeof tabId !== 'number') throw new Error('tabId is required for action ' + action)
       if (action === 'use') {
         const params = { tabId }
         if (activate === false) params.activate = false
-        return bridge.send('use', params, { browser, timeoutMs: TIMEOUT_MS })
+        return bridge.send('use', params, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       }
-      return bridge.send('closeTab', { tabId, confirm: args?.confirm === true }, { browser, timeoutMs: TIMEOUT_MS })
+      return bridge.send('closeTab', { tabId, confirm: args?.confirm === true }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
     },
   })
 
@@ -568,19 +569,19 @@ export function registerTools(ctx, bridge) {
       const browser = stringArg(args, 'browser')
       if (args?.installOnNewDocument === true) {
         if (!expression) throw new Error('installOnNewDocument needs expression')
-        return bridge.send('evalInstall', { expression, tabId }, { browser, timeoutMs: TIMEOUT_MS })
+        return bridge.send('evalInstall', { expression, tabId }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       }
       if (args?.removeOnNewDocument !== undefined && args?.removeOnNewDocument !== null && String(args.removeOnNewDocument) !== '') {
-        return bridge.send('evalRemove', { id: String(args.removeOnNewDocument), tabId }, { browser, timeoutMs: TIMEOUT_MS })
+        return bridge.send('evalRemove', { id: String(args.removeOnNewDocument), tabId }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       }
       if (args?.listOnNewDocument === true) {
-        return bridge.send('evalList', { tabId }, { browser, timeoutMs: TIMEOUT_MS })
+        return bridge.send('evalList', { tabId }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       }
       if (!expression) throw new Error('expression is required')
       const raw = await bridge.send(
         'eval',
         { expression, awaitPromise: args?.awaitPromise === true, frame: stringArg(args, 'frame'), world: stringArg(args, 'world'), tabId },
-        { browser, timeoutMs: TIMEOUT_MS },
+        { browser, timeoutMs: BRIDGE_TIMEOUT_MS },
       )
       // A DOM dump, a script body or a serialized framework state can be hundreds
       // of kilobytes. Returning that inline burns the whole context window for
@@ -664,7 +665,7 @@ export function registerTools(ctx, bridge) {
       return bridge.send(
         'open',
         { url, newTab: args?.newTab === true, activate: args?.activate === true, tabId: typeof args?.tabId === 'number' ? args.tabId : undefined },
-        { browser: stringArg(args, 'browser'), timeoutMs: TIMEOUT_MS },
+        { browser: stringArg(args, 'browser'), timeoutMs: BRIDGE_TIMEOUT_MS },
       )
     },
   })
@@ -818,7 +819,7 @@ export function registerTools(ctx, bridge) {
               keep: stringArg(args, 'keep'),
               tileScale: args?.tileScale,
             },
-            { browser, timeoutMs: TIMEOUT_MS },
+            { browser, timeoutMs: BRIDGE_TIMEOUT_MS },
           )
         } catch (error) {
           throw explainRecordFailure(error, recordAction, recordMode)
@@ -878,7 +879,7 @@ export function registerTools(ctx, bridge) {
         }
       }
       if (args?.native === true && stringArg(args, 'selector')) {
-        const raw = await bridge.send('imageSource', { tabId, selector: stringArg(args, 'selector'), frame: stringArg(args, 'frame') }, { browser, timeoutMs: TIMEOUT_MS })
+        const raw = await bridge.send('imageSource', { tabId, selector: stringArg(args, 'selector'), frame: stringArg(args, 'frame') }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
         const bytes = Buffer.from(String(raw?.base64 ?? raw?.pngBase64 ?? ''), 'base64')
         if (bytes.length === 0) throw new Error('the browser returned no image data')
         const mime = String(raw?.mime ?? '').match(/^image\/[a-z0-9.+-]+$/) ? String(raw.mime) : 'image/png'
@@ -912,7 +913,7 @@ export function registerTools(ctx, bridge) {
             tileScale: args?.tileScale,
             preprocess: args?.preprocess && typeof args.preprocess === 'object' ? args.preprocess : undefined,
           },
-          { browser, timeoutMs: TIMEOUT_MS },
+          { browser, timeoutMs: BRIDGE_TIMEOUT_MS },
         )
         const bytes = Buffer.from(String(last?.pngBase64 ?? ''), 'base64')
         if (bytes.length === 0) throw new Error('the browser returned no image data')
@@ -942,7 +943,7 @@ export function registerTools(ctx, bridge) {
       url: { type: 'string', description: 'Substring the URL must contain.' },
       expression: { type: 'string', description: 'Read-only JS expression; succeeds when truthy.' },
       network: { type: 'string', description: 'Completed request URL substring or /regex/.' },
-      ms: { type: 'number', description: 'Plain delay in ms; no page read. Cheapest way to let time pass.' },
+      ms: { type: 'number', description: 'Plain delay in ms, up to 25000; no page read. A longer request is capped and the reply reports capped:true and requestedMs.' },
       gone: { type: 'boolean', description: 'Invert the selector test.' },
       enabled: { type: 'boolean', description: 'selector: also require it enabled.' },
       visible: { type: 'boolean', description: 'selector: only match a node that is actually visible: a non-zero box, not display:none or visibility:hidden, and no aria-hidden ancestor. Default false.' },
@@ -1067,10 +1068,21 @@ export function registerTools(ctx, bridge) {
       const hasCondition = ['selector', 'text', 'url', 'network', 'expression', 'firstSelector', 'firstText', 'clickSelector', 'clickText']
         .some((key) => typeof args?.[key] === 'string' && args[key].length > 0)
       if (Number.isFinite(delayMs) && delayMs > 0 && !hasCondition) {
-        const capped = Math.min(delayMs, 25000)
+        const requested = Math.max(0, Math.trunc(delayMs))
+        const capped = Math.min(requested, 25000)
         const started = Date.now()
         await new Promise((resolve) => setTimeout(resolve, capped))
-        return { matched: true, elapsedMs: Date.now() - started, pollMs: 0, sleptMs: capped }
+        const elapsed = Date.now() - started
+        return {
+          matched: true,
+          elapsedMs: elapsed,
+          pollMs: 0,
+          sleptMs: elapsed,
+          requestedMs: requested,
+          ...(capped < requested
+            ? { capped: true, hint: `the requested ${requested}ms delay was capped at ${capped}ms; call again for the remaining time` }
+            : {}),
+        }
       }
       return bridge.send(
         'waitFor',
@@ -1098,7 +1110,7 @@ export function registerTools(ctx, bridge) {
           clickY: args?.clickY,
           clickFrame: stringArg(args, 'clickFrame'),
         },
-        { browser: stringArg(args, 'browser'), timeoutMs: TIMEOUT_MS },
+        { browser: stringArg(args, 'browser'), timeoutMs: BRIDGE_TIMEOUT_MS },
       )
     },
   })
@@ -1206,7 +1218,7 @@ export function registerTools(ctx, bridge) {
       return bridge.send(
         'pixels',
         { tabId, selector: stringArg(args, 'selector'), grid: args?.grid, scale: args?.scale, points: args?.points, radius: args?.radius },
-        { browser: stringArg(args, 'browser'), timeoutMs: TIMEOUT_MS },
+        { browser: stringArg(args, 'browser'), timeoutMs: BRIDGE_TIMEOUT_MS },
       )
     },
   })
@@ -1293,7 +1305,7 @@ export function registerTools(ctx, bridge) {
       const action = stringArg(args, 'action')
       const browser = stringArg(args, 'browser')
       const frame = stringArg(args, 'frame')
-      const send = (command, payload) => bridge.send(command, { ...payload, ...(tabId === undefined ? {} : { tabId }) }, { browser, timeoutMs: TIMEOUT_MS })
+      const send = (command, payload) => bridge.send(command, { ...payload, ...(tabId === undefined ? {} : { tabId }) }, { browser, timeoutMs: BRIDGE_TIMEOUT_MS })
       if (action === 'click') {
         const target = stringArg(args, 'target')
         const text = stringArg(args, 'text')
@@ -1440,7 +1452,7 @@ export function registerTools(ctx, bridge) {
       const tabId = typeof args?.tabId === 'number' ? args.tabId : undefined
       const mode = stringArg(args, 'mode') || 'text'
       const browser = stringArg(args, 'browser')
-      const opts = { browser, timeoutMs: TIMEOUT_MS }
+      const opts = { browser, timeoutMs: BRIDGE_TIMEOUT_MS }
       if (mode === 'rows') {
         return bridge.send('inspect', { tabId,
           selector: stringArg(args, 'selector'),
@@ -1528,7 +1540,7 @@ export function registerTools(ctx, bridge) {
       const tabId = typeof args?.tabId === 'number' ? args.tabId : undefined
       const kind = stringArg(args, 'kind')
       const browser = stringArg(args, 'browser')
-      const opts = { browser, timeoutMs: TIMEOUT_MS }
+      const opts = { browser, timeoutMs: BRIDGE_TIMEOUT_MS }
       if (kind === 'timeline') {
         return bridge.send('timeline', { tabId,
           selector: stringArg(args, 'selector'),

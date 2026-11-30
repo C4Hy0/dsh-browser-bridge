@@ -57,12 +57,25 @@ async function resumeLoopback() {
 // what lets fifteen agents with fifteen tabs work at once instead of queueing
 // every call behind one slow wait or capture.
 const commandChains = new Map()
-const GLOBAL_COMMANDS = new Set(['open', 'openUrl', 'close', 'tabs', 'closeTab', 'openExtensionPage', 'record', 'sheet'])
+const GLOBAL_COMMANDS = new Set(['openUrl', 'close', 'closeTab', 'openExtensionPage', 'record', 'sheet'])
 
 function queueKey(command) {
   const method = command.method
-  const tabId = Number(command.params?.tabId)
-  if (method === 'open' && Number.isFinite(tabId)) return 'tab:' + tabId
+  const params = command.params ?? {}
+  const tabId = Number(params.tabId)
+  if (method === 'open') {
+    if (Number.isFinite(tabId)) return 'tab:' + tabId
+    // A new-tab open owns a tab no other command has addressed yet; it can
+    // create and load concurrently with other opens.
+    if (params.newTab === true) return 'open:' + command.id
+    return 'global'
+  }
+  if (method === 'tabs') {
+    const action = typeof params.action === 'string' && params.action ? params.action : 'list'
+    // A tab listing is read-only and is the recovery path during an open burst.
+    if (action === 'list') return 'tabs-list:' + command.id
+    return 'global'
+  }
   if (GLOBAL_COMMANDS.has(method)) return 'global'
   return Number.isFinite(tabId) ? 'tab:' + tabId : 'global'
 }

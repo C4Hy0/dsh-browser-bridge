@@ -77,6 +77,15 @@ version is the manifest version.
   success wrapper, which otherwise stamps `applied:true`.
 - `type submit:true` waits up to 4 s for a post-submit URL change, so a route
   that commits about 3 s after Enter reports `submitChanged:true`.
+- The bridge budget is 28 s, below the 30 s tool watchdog, so a slow call
+  returns the typed `BUSY_TIMEOUT` instead of the bare harness string.
+- A command whose caller timed out is removed from the browser queue when it has
+  not been delivered, and the delivery loop skips dead promises; `BUSY` names
+  the queue depth.
+- `bsb_wait_for {ms}` reports `requestedMs` and `capped:true` when the 25000 ms
+  cap shortens a delay, and its description states the cap.
+- `bsb_open {newTab:true}` runs concurrently and `bsb_tabs {action:"list"}`
+  bypasses the global chain, so a burst of opens no longer starves the tab list.
 
 ## [1.2.10] - 2026-11-20
 

@@ -353,7 +353,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
   {
     const schemaKeys = ['action', 'selector', 'scale', 'frame', 'mode', 'intervalMs', 'maxFrames', 'threshold', 'force', 'click', 'delayMs', 'quality', 'maxWidth', 'maxHeight', 'surface', 'beyond', 'columns', 'maxStrip', 'maxMs', 'keep', 'tileScale']
     const start = toolsSource.indexOf("'record',")
-    const end = toolsSource.indexOf('{ browser, timeoutMs: TIMEOUT_MS }', start)
+    const end = toolsSource.indexOf('{ browser, timeoutMs: BRIDGE_TIMEOUT_MS }', start)
     const sendBlock = start >= 0 && end > start ? toolsSource.slice(start, end) : ''
     const missing = schemaKeys.filter((key) => sendBlock.indexOf(key + ':') === -1)
     assert.deepEqual(missing, [], 'bsb_capture documents record params it never forwards: ' + missing.join(', '))
@@ -1068,6 +1068,18 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.equal(clientId, packageName, 'client.js registers a different module id than the package name')
     const cardKey = /key: '([^']+)'/.exec(clientSource)?.[1]
     assert.equal(cardKey, packageName, 'client.js registers the plugin page card under a different key than the package name')
+  }
+
+  // Timeout delivery, wait caps and the open/tabs scheduler.
+  {
+    assert.ok(/const BRIDGE_TIMEOUT_MS = 28000/.test(toolsSource), 'the bridge budget is not below the 30 s tool watchdog')
+    assert.ok(/timeoutMs: BRIDGE_TIMEOUT_MS/.test(toolsSource), 'a tool still passes the watchdog budget to the bridge')
+    assert.ok(/entry\.queue\.splice/.test(bridgeSource) && /!this\.#pending\.has\(command\.id\)/.test(bridgeSource), 'timed-out commands can stay queued again')
+    assert.ok(/behind on commands \(\$\{entry\.queue\.length\} queued\)/.test(bridgeSource), 'BUSY no longer names the queue depth')
+    assert.ok(/requestedMs/.test(toolsSource) && /capped: true/.test(toolsSource), 'the wait ms cap is silent again')
+    assert.ok(/Plain delay in ms, up to 25000/.test(toolsSource), 'the wait ms description lost its cap')
+    assert.ok(/params\.newTab === true/.test(workerSource) && /tabs-list:/.test(workerSource), 'open and tabs share one global chain again')
+    console.log('ok  bridge budget, orphan removal, wait cap and open/tabs scheduling are pinned')
   }
 
   // The two 1.2.17 follow-ups.

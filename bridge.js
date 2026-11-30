@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const PROTOCOL = 2
-export const VERSION = '1.2.18'
+export const VERSION = '1.2.19'
 
 /** Messages this class throws carry a stable code the tools pass through. */
 /**
@@ -283,7 +283,7 @@ export class Bridge {
    * its order. Serializing here would make every call to one browser wait for
    * the previous call's result, regardless of tab, which is the swarm throttle.
    */
-  send(method, params = {}, { browser, timeoutMs = 30000 } = {}) {
+  send(method, params = {}, { browser, timeoutMs = 28000 } = {}) {
     const run = async () => {
       if (this.#disposed) throw new BridgeError('CLOSED', 'the browser-bridge plugin was unloaded')
       const id = this.#resolveBrowser(browser)
@@ -303,7 +303,7 @@ export class Bridge {
           `${entry.label || id} has not polled for ${silence}s; the page is probably reloading or busy (a dev-server reload, heavy canvas work, a long recording). Retry in a few seconds — if it persists, check that the tab is open.`,
         )
       }
-      if (entry.queue.length >= MAX_QUEUE) throw new BridgeError('BUSY', 'the browser is behind on commands; retry')
+      if (entry.queue.length >= MAX_QUEUE) throw new BridgeError('BUSY', `the browser is behind on commands (${entry.queue.length} queued); retry`)
       // Validate BEFORE creating the command promise. A throw after the promise
       // exists orphans it: its timeout timer then rejects with no handler, and
       // Node exits the whole host on an unhandled rejection. A remote-browser
@@ -333,6 +333,10 @@ export class Bridge {
       const commandId = String(++this.#seq)
       const result = new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
+          // If the command has not been delivered yet, drop it: the caller was
+          // told it failed, so it must not execute later or hold a queue slot.
+          const queuedIndex = entry.queue.findIndex((queued) => queued.id === commandId)
+          if (queuedIndex !== -1) entry.queue.splice(queuedIndex, 1)
           this.#pending.delete(commandId)
           reject(new BridgeError('BUSY_TIMEOUT', `the browser did not answer "${method}" within ${Math.round(timeoutMs / 1000)}s; it may still run. Read the page before retrying.`))
         }, timeoutMs)
@@ -433,12 +437,18 @@ export class Bridge {
   /** Hand the next queued command to this browser's waiting poll, if any. */
   #deliver(entry) {
     if (!entry.waiter) return
-    const command = entry.queue.shift()
-    if (!command) return
-    const waiter = entry.waiter
-    entry.waiter = undefined
-    clearTimeout(waiter.timer)
-    try { json(waiter.res, 200, command) } catch {}
+    while (entry.queue.length > 0) {
+      const command = entry.queue.shift()
+      if (!command) return
+      // A command whose caller timed out is dead: its promise already rejected.
+      // Delivering it later executes a call the caller was told failed.
+      if (!this.#pending.has(command.id)) continue
+      const waiter = entry.waiter
+      entry.waiter = undefined
+      clearTimeout(waiter.timer)
+      try { json(waiter.res, 200, command) } catch {}
+      return
+    }
   }
 
   #touch(id, label, userAgent, remoteAddress) {
