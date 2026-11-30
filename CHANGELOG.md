@@ -91,6 +91,11 @@ version is the manifest version.
 - A late command result (the command already timed out and its pending record is
   gone) is accepted and ignored with 200 instead of a 409 unknown-command-id in
   the extension console.
+- Raised the budgets so slow work finishes in one call: the tool watchdog is
+  90 s, the bridge budget 80 s, the extension command ceiling 175 s, and the
+  capture tool 195 s (a sheet keeps its 180 s bridge budget). `bsb_wait_for`
+  accepts `timeoutMs` up to 70 s and `ms` up to 80 s, so agents no longer need to
+  retry or shell-sleep between waits.
 
 ## [1.2.10] - 2026-11-20
 

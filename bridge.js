@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const PROTOCOL = 2
-export const VERSION = '1.2.20'
+export const VERSION = '1.2.21'
 
 /** Messages this class throws carry a stable code the tools pass through. */
 /**
@@ -283,7 +283,7 @@ export class Bridge {
    * its order. Serializing here would make every call to one browser wait for
    * the previous call's result, regardless of tab, which is the swarm throttle.
    */
-  send(method, params = {}, { browser, timeoutMs = 28000 } = {}) {
+  send(method, params = {}, { browser, timeoutMs = 80000 } = {}) {
     const run = async () => {
       const startedAt = Date.now()
       if (this.#disposed) throw new BridgeError('CLOSED', 'the browser-bridge plugin was unloaded')

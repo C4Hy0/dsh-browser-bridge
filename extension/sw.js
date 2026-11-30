@@ -85,7 +85,7 @@ async function executeCommand(command, endpoint, browserId) {
   try {
     settled = await Promise.race([
       runCommand(command),
-      delay(45000).then(() => ({ ok: false, error: { code: 'BUSY_TIMEOUT', message: 'the command timed out; it may have executed, read the page before retrying' } })),
+      delay(180000).then(() => ({ ok: false, error: { code: 'BUSY_TIMEOUT', message: 'the command timed out; it may have executed, read the page before retrying' } })),
     ])
   } catch (error) {
     settled = { ok: false, error: { code: 'COMMAND_FAILED', message: String(error?.message ?? error) } }
@@ -204,7 +204,7 @@ async function runCommand(command) {
     // A single CDP call that never settles must not stall the whole loop.
     const result = await Promise.race([
       execute(command.method, command.params ?? {}),
-      new Promise((_, reject) => setTimeout(() => reject(fail('BUSY_TIMEOUT', 'the browser did not answer in time; the command may have executed, read the page before retrying')), 30000)),
+      new Promise((_, reject) => setTimeout(() => reject(fail('BUSY_TIMEOUT', 'the browser did not answer in time; the command may have executed, read the page before retrying')), 175000)),
     ])
     return { ok: true, result }
   } catch (error) {

@@ -18,10 +18,13 @@ const lossless = (value) => String(value).replace(/[\uD800-\uDBFF](?![\uDC00-\uD
 
 const MAX_CHARS = 30000
 const MAX_ELEMENTS = 200
-// The DSH tool watchdog is 30 s. The bridge budget is lower, so its typed
-// BUSY_TIMEOUT wins the race instead of the bare harness string.
-const TIMEOUT_MS = 30000
-const BRIDGE_TIMEOUT_MS = 28000
+// Slow page work should finish in one call instead of forcing retries and
+// shell sleeps. The tool watchdog is 90 s, the bridge budget 80 s and the
+// extension command ceiling 175 s; the capture tool gets 195 s so a bulk sheet
+// can finish inside its 180 s bridge budget.
+const TIMEOUT_MS = 90000
+const BRIDGE_TIMEOUT_MS = 80000
+const CAPTURE_TIMEOUT_MS = 195000
 
 const input = (properties, required = []) => ({
   type: 'object',
@@ -779,7 +782,7 @@ export function registerTools(ctx, bridge) {
       },
       render: (args, value) => (args?.kind === 'sheet' || Array.isArray(value?.tiles) ? renderSheet(args, value) : renderCapture(args, value)),
     },
-    timeoutMs: TIMEOUT_MS,
+    timeoutMs: CAPTURE_TIMEOUT_MS,
     async execute(args, exec) {
       const bridge = ownerBridge(exec)
       const tabId = typeof args?.tabId === 'number' ? args.tabId : undefined
@@ -943,13 +946,13 @@ export function registerTools(ctx, bridge) {
       url: { type: 'string', description: 'Substring the URL must contain.' },
       expression: { type: 'string', description: 'Read-only JS expression; succeeds when truthy.' },
       network: { type: 'string', description: 'Completed request URL substring or /regex/.' },
-      ms: { type: 'number', description: 'Plain delay in ms, up to 25000; no page read. A longer request is capped and the reply reports capped:true and requestedMs.' },
+      ms: { type: 'number', description: 'Plain delay in ms, up to 80000; no page read. A longer request is capped and the reply reports capped:true and requestedMs.' },
       gone: { type: 'boolean', description: 'Invert the selector test.' },
       enabled: { type: 'boolean', description: 'selector: also require it enabled.' },
       visible: { type: 'boolean', description: 'selector: only match a node that is actually visible: a non-zero box, not display:none or visibility:hidden, and no aria-hidden ancestor. Default false.' },
       stable: { type: 'boolean', description: 'selector: also require the box to stop moving.' },
       stableMs: { type: 'number', description: 'stable: how long it must hold still (default 400).' },
-      timeoutMs: { type: 'number', description: 'Max wait, 200-25000 (default 10000).' },
+      timeoutMs: { type: 'number', description: 'Max wait, 200-70000 (default 10000).' },
       pollMs: { type: 'number', description: 'Re-check interval, 10-1000 (default 150).' },
       firstSelector: { type: 'string', description: 'Press this selector before waiting.' },
       firstText: { type: 'string', description: 'Press this visible text before waiting.' },
@@ -1069,7 +1072,7 @@ export function registerTools(ctx, bridge) {
         .some((key) => typeof args?.[key] === 'string' && args[key].length > 0)
       if (Number.isFinite(delayMs) && delayMs > 0 && !hasCondition) {
         const requested = Math.max(0, Math.trunc(delayMs))
-        const capped = Math.min(requested, 25000)
+        const capped = Math.min(requested, 80000)
         const started = Date.now()
         await new Promise((resolve) => setTimeout(resolve, capped))
         const elapsed = Date.now() - started

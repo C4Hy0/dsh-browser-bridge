@@ -30,7 +30,7 @@ export const networkTest = (pattern) => {
 
 export async function waitForCore({ selector, text, url, network, expression, gone, enabled, visible, stable, stableMs, timeoutMs, pollMs, tabId: hint }) {
   const tabId = await requirePage(hint)
-  const limit = Math.min(Math.max(Number(timeoutMs) || 10000, 200), 25000)
+  const limit = Math.min(Math.max(Number(timeoutMs) || 10000, 200), 70000)
   const poll = Math.min(Math.max(Number(pollMs) || 150, 10), 1000)
   const started = Date.now()
   if (typeof network === 'string' && network.length > 0) {

@@ -1072,15 +1072,18 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
 
   // Timeout delivery, wait caps and the open/tabs scheduler.
   {
-    assert.ok(/const BRIDGE_TIMEOUT_MS = 28000/.test(toolsSource), 'the bridge budget is not below the 30 s tool watchdog')
+    assert.ok(/const BRIDGE_TIMEOUT_MS = 80000/.test(toolsSource), 'the bridge budget is not below the 90 s tool watchdog')
     assert.ok(/timeoutMs: BRIDGE_TIMEOUT_MS/.test(toolsSource), 'a tool still passes the watchdog budget to the bridge')
     assert.ok(/entry\.queue\.splice/.test(bridgeSource) && /!this\.#pending\.has\(command\.id\)/.test(bridgeSource), 'timed-out commands can stay queued again')
     assert.ok(/behind on commands \(\$\{entry\.queue\.length\} queued\)/.test(bridgeSource), 'BUSY no longer names the queue depth')
     assert.ok(/const remaining = timeoutMs - \(Date\.now\(\) - startedAt\)/.test(bridgeSource) && /\}, remaining\)/.test(bridgeSource), 'the live wait is not counted against the command budget')
     assert.ok(/ignored: true/.test(bridgeSource) && !/409, \{ ok: false, error: 'unknown command id' \}/.test(bridgeSource), 'a late command result still returns 409')
     assert.ok(/requestedMs/.test(toolsSource) && /capped: true/.test(toolsSource), 'the wait ms cap is silent again')
-    assert.ok(/Plain delay in ms, up to 25000/.test(toolsSource), 'the wait ms description lost its cap')
+    assert.ok(/Plain delay in ms, up to 80000/.test(toolsSource), 'the wait ms description lost its cap')
     assert.ok(/params\.newTab === true/.test(workerSource) && /tabs-list:/.test(workerSource), 'open and tabs share one global chain again')
+    assert.ok(/const CAPTURE_TIMEOUT_MS = 195000/.test(toolsSource) && /timeoutMs: CAPTURE_TIMEOUT_MS/.test(toolsSource), 'the capture tool lost its long budget')
+    assert.ok(/180000/.test(workerSource) && /175000/.test(workerSource), 'the extension command ceilings are back to 45/30 s')
+    assert.ok(/\|\| 10000, 200\), 70000\)/.test(workerSource), 'the wait timeout is still capped at 25 s')
     console.log('ok  bridge budget, orphan removal, wait cap and open/tabs scheduling are pinned')
   }
 
@@ -1124,7 +1127,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/scheduleCommand\(command, endpoint, me\.id\)/.test(workerSource), 'the poll loop awaits a command again')
     assert.ok(/bulk && chars\.length > 200/.test(workerSource) && /return 'insertText'/.test(workerSource), 'long editable text is back on the per-character path')
     assert.ok(/mode, activeElement/.test(workerSource) || /mode:\s/.test(workerSource), 'the type reply no longer reports its mode')
-    assert.ok(/const TIMEOUT_MS = 30000/.test(toolsSource), 'the tool budget no longer clears the harness watchdog')
+    assert.ok(/const TIMEOUT_MS = 90000/.test(toolsSource), 'the tool budget no longer clears the harness watchdog')
     console.log('ok  per-tab scheduling and the bulk type path are pinned')
   }
 
@@ -1138,7 +1141,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/checkedAfter/.test(workerSource), 'set still reports the pre-write state')
     assert.ok(/tabId: \{ type: 'number', description: 'Navigate this tab/.test(toolsSource), 'bsb_open tabId is missing from the schema')
     assert.ok(/positive scrolls down/.test(toolsSource), 'the wheel sign description is wrong')
-    assert.ok(/const TIMEOUT_MS = 30000/.test(toolsSource), 'the tool timeout still races the harness watchdog')
+    assert.ok(/const TIMEOUT_MS = 90000/.test(toolsSource), 'the tool timeout still races the harness watchdog')
     console.log('ok  text and selector targeting, post-action state and tool contracts are pinned')
   }
 
@@ -1549,7 +1552,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/BSB-20261119-0120/.test(workerSource) && /DIALOG_STATE_UNKNOWN/.test(workerSource), 'pixels sweep or the lapsed dialog guard regressed')
     assert.ok(/Page\.frameNavigated/.test(workerSource) && /shared\.uploads\.set/.test(workerSource), 'navigation does not clear the dialog, or uploads cannot restore')
     assert.ok(/previous selection was restored/.test(workerSource), 'a failed upload no longer restores the last good paths')
-    assert.ok(/BUSY_TIMEOUT/.test(workerSource) && /const TIMEOUT_MS = 30000/.test(toolsSource), 'timeouts no longer carry BUSY_TIMEOUT below the harness watchdog')
+    assert.ok(/BUSY_TIMEOUT/.test(workerSource) && /const TIMEOUT_MS = 90000/.test(toolsSource), 'timeouts no longer carry BUSY_TIMEOUT below the harness watchdog')
     console.log('ok  saveTo resolves and the wheel polls for movement')
   }
 
