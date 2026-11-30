@@ -218,19 +218,22 @@ export async function closeTab({ tabId, confirm }) {
     // Attach so a beforeunload dialog reaches the dialog handler. Without a
     // session the close waits on a prompt that nothing can answer.
     await attachTab(id).catch(() => undefined)
-    try {
-      await chrome.tabs.remove(id)
-    } catch (error) {
+    // chrome.tabs.remove can stay pending forever when a beforeunload dialog is
+    // cancelled: the tab is still there but the promise never settles. Race it
+    // and report the blocked close quickly instead of waiting out the budget.
+    const outcome = await Promise.race([
+      chrome.tabs.remove(id).then(() => 'removed', () => 'error'),
+      delay(1500).then(() => 'timeout'),
+    ])
+    if (outcome !== 'removed') {
       dialog = shared.dialogs.get(id)
-      if (dialog?.type === 'beforeunload') {
-        throw fail('BEFOREUNLOAD', `closing tab ${id} was blocked by a beforeunload dialog${dialog.message ? ': ' + JSON.stringify(dialog.message) : ''}. Pass confirm:true to accept Leave and close it.`)
+      const exists = await Promise.race([
+        chrome.tabs.get(id).then(() => true, () => false),
+        delay(500).then(() => 'unknown'),
+      ])
+      if (exists !== false) {
+        throw fail('BEFOREUNLOAD', `tab ${id} is still open because a beforeunload dialog blocked the close${dialog?.message ? ` (prompt: ${JSON.stringify(dialog.message)})` : ''}. Pass confirm:true to accept Leave and close it.`)
       }
-      throw error
-    }
-    const remaining = await chrome.tabs.get(id).catch(() => undefined)
-    if (remaining) {
-      dialog = shared.dialogs.get(id)
-      throw fail('BEFOREUNLOAD', `tab ${id} is still open${dialog?.message ? ` (beforeunload prompt: ${JSON.stringify(dialog.message)})` : ''}. Pass confirm:true to accept Leave and close it.`)
     }
     dialog = dialog ?? shared.dialogs.get(id)
     shared.dialogs.delete(id)

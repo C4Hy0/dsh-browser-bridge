@@ -1093,6 +1093,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
   {
     assert.ok(/shared\.closing\.set\(/.test(workerSource) && /BEFOREUNLOAD/.test(workerSource), 'closeTab no longer forces through a beforeunload dialog')
     assert.ok(/closing\?\.confirm === true/.test(workerSource), 'the dialog handler no longer accepts Leave for a confirmed close')
+    assert.ok(/delay\(1500\)/.test(workerSource) && /blocked the close/.test(workerSource), 'the no-confirm close waits out the budget or loses the dialog name again')
     assert.ok(/beforeUnloadAccepted/.test(toolsSource) && /action'\) === 'close'/.test(toolsSource), 'bsb_tabs does not report the beforeunload close')
     assert.ok(/accept a beforeunload/.test(toolsSource), 'the bsb_tabs confirm description lost the beforeunload force')
     console.log('ok  the beforeunload force close is pinned')

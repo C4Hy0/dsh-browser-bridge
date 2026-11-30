@@ -100,9 +100,12 @@ version is the manifest version.
   5000-170000); the tool watchdog, capture tool, sheet budget and wait caps are
   derived from it instead of being fixed.
 - `bsb_tabs close` with `confirm:true` accepts a beforeunload "Leave site?"
-  prompt and force-closes the tab, reporting the prompt in the reply. Without
-  `confirm` the close fails fast with `BEFOREUNLOAD` and the prompt instead of
-  waiting out the bridge budget.
+  prompt and force-closes the tab, reporting the prompt in the reply.
+- `bsb_tabs close` without `confirm` now races `chrome.tabs.remove` against a
+  1.5 s timeout, rechecks the tab, and fails fast with `BEFOREUNLOAD` naming the
+  blocking beforeunload dialog and its prompt when the dialog cancelled the
+  close. The cancelled-remove promise used to stay pending and surface as the
+  full bridge timeout.
 - `bsb_act wheel` on a canvas or a page with no scrollable element reports
   `applied:true, dispatched:true, scrolled:false, pageHandled:true` and
   `effectUnknown:true` (plus `canvas:true` on a canvas) instead of
