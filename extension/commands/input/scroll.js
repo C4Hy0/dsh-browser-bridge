@@ -24,15 +24,17 @@ export async function wheelPage({ x, y, deltaX, deltaY, modifiers, forceActive: 
   // recovery step instead.
   const positionExpr = `(() => {
     const at = document.elementFromPoint(${px}, ${py});
+    const canvas = Boolean(at && at.closest && at.closest('canvas'));
     let node = at;
     while (node && node !== document.scrollingElement) {
       const style = getComputedStyle(node);
       if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 2) {
-        return { y: node.scrollTop, x: node.scrollLeft, kind: 'element' };
+        return { y: node.scrollTop, x: node.scrollLeft, kind: 'element', canvas, scrollable: true };
       }
       node = node.parentElement;
     }
-    return { y: scrollY, x: scrollX, kind: 'window' };
+    const root = document.scrollingElement || document.documentElement;
+    return { y: scrollY, x: scrollX, kind: 'window', canvas, scrollable: Boolean(root && root.scrollHeight > innerHeight + 2) };
   })()`
   const before = await evaluate(tabId, positionExpr).catch(() => null)
   const dispatched = send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: dx, deltaY: dy, modifiers: mask })
@@ -61,12 +63,26 @@ export async function wheelPage({ x, y, deltaX, deltaY, modifiers, forceActive: 
     after = pos
   }
   const scrolled = Boolean(before && after && (before.x !== after.x || before.y !== after.y))
+  // A canvas or a page with no scrollable element still receives the wheel: the
+  // page may zoom or pan. That is a delivered input, not a failed no-op.
+  const pageHandled = Boolean(!scrolled && before && (before.canvas === true || (before.kind === 'window' && before.scrollable !== true)))
+  const effect = pageHandled
+    ? {
+        dispatched: true,
+        pageHandled: true,
+        ...(before.canvas === true ? { canvas: true } : {}),
+        effectUnknown: true,
+        reason: 'the point has no scrollable element; the wheel was dispatched to the page or canvas, which may have handled it (for example a canvas zoom or pan). Check bsb_capture or bsb_eval before retrying.',
+      }
+    : scrolled
+      ? { dispatched: true }
+      : { dispatched: true, reason: 'no scrollable target moved at that point; the wheel event was dispatched but nothing scrolled (a fixed overlay or a non-scrollable element)' }
   const meta = await pageMeta(tabId)
   if (forced) await clearForced(tabId, forced)
   return {
     url: meta?.url ?? '', title: meta?.title ?? '', at: { x: px, y: py }, deltaX: dx, deltaY: dy, modifiers: mask,
-    before, after, scrolled, ...inputSuccess(visibility, forced), applied: scrolled,
-    ...(scrolled ? {} : { reason: 'no scrollable target moved at that point; the wheel event was dispatched but nothing scrolled (a fixed overlay or a non-scrollable region)' }),
+    before, after, scrolled, ...inputSuccess(visibility, forced), applied: scrolled || pageHandled,
+    ...effect,
   }
 }
 

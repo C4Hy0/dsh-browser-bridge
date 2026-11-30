@@ -103,6 +103,11 @@ version is the manifest version.
   prompt and force-closes the tab, reporting the prompt in the reply. Without
   `confirm` the close fails fast with `BEFOREUNLOAD` and the prompt instead of
   waiting out the bridge budget.
+- `bsb_act wheel` on a canvas or a page with no scrollable element reports
+  `applied:true, dispatched:true, scrolled:false, pageHandled:true` and
+  `effectUnknown:true` (plus `canvas:true` on a canvas) instead of
+  `applied:false` and "nothing scrolled". A scrollable element that does not
+  move still reports the failed no-op.
 
 ## [1.2.10] - 2026-11-20
 

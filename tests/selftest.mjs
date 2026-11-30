@@ -1554,6 +1554,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/resolveTarget\(target, tabId\)/.test(workerSource), 'ref resolution ignores the addressed tab')
     assert.ok(/at === pick\.el \|\| pick\.el\.contains\(at\)/.test(workerSource) && !/at\.contains\(pick\.el\)/.test(workerSource), 'an ancestor covering the target still counts as a hit')
     assert.ok(/scrolled/.test(workerSource) && /no scrollable target moved/.test(workerSource), 'wheel still reports success without moving')
+    assert.ok(/pageHandled/.test(workerSource) && /effectUnknown/.test(workerSource) && /applied: scrolled \|\| pageHandled/.test(workerSource), 'a canvas wheel is a false no-op again')
     console.log('ok  typed tool errors, per-tab refs and honest wheel reports are pinned')
   }
 
