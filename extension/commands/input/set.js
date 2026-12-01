@@ -4,6 +4,7 @@ import { requirePage } from '../tabs.js'
 import { evaluate, evaluateInContext, frameContext, pageMeta } from '../../lib/cdp.js'
 import { renderedSelectorExpr } from '../../lib/page.js'
 import { delay, fail, recentDialog, resolveTarget } from '../../lib/util.js'
+import { assertValidSelector } from './shared.js'
 
 /**
  * Choose an option in a <select> by value, visible label or zero-based index.
@@ -68,6 +69,7 @@ export async function setControl({ target, value, checked, frame, tabId: hint })
   const tabId = await requirePage(hint)
   if (!target) throw fail('BAD_ARGUMENT', 'set needs a target selector')
   const requestedSelector = resolveTarget(target, tabId)
+  await assertValidSelector(tabId, requestedSelector)
   const resolved = await evaluate(tabId, renderedSelectorExpr(requestedSelector)).catch(() => null)
   if (!resolved || resolved.rendered === 0) {
     throw fail('NOT_VISIBLE', `${requestedSelector} matches ${resolved?.matchedCount ?? 0} node(s) but none has a rendered box; nothing to set`)
@@ -95,10 +97,14 @@ export async function setControl({ target, value, checked, frame, tabId: hint })
     el.focus && el.focus();
     const tag = String(el.tagName).toUpperCase();
     const type = (el.type || '').toLowerCase();
+    // Capture the pre-write state before any setter runs: the reply's
+    // valueBefore/checkedBefore must not echo the value this call wrote.
+    const beforeValue = tag === 'INPUT' || tag === 'TEXTAREA' ? String(el.value ?? '') : String(el.textContent ?? '');
+    const beforeChecked = el.checked === true;
     if (type === 'checkbox' || type === 'radio') {
       const want = arg.checked == null ? arg.value !== 'false' && arg.value !== '' : arg.checked;
       if (el.checked !== want) el.click();
-      return { tag, type, value: el.value, checked: el.checked };
+      return { tag, type, value: el.value, checked: el.checked, beforeValue, beforeChecked };
     }
     if (tag === 'TEXTAREA' || (tag === 'INPUT' && type !== 'file')) {
       const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -106,12 +112,12 @@ export async function setControl({ target, value, checked, frame, tabId: hint })
       if (setter) setter.call(el, arg.value); else el.value = arg.value;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      return { tag, type, value: el.value, checked: false };
+      return { tag, type, value: el.value, checked: false, beforeValue, beforeChecked };
     }
     if (el.isContentEditable) {
       el.textContent = arg.value;
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      return { tag, type: 'contenteditable', value: el.textContent, checked: false };
+      return { tag, type: 'contenteditable', value: el.textContent, checked: false, beforeValue, beforeChecked };
     }
     return { error: 'NOT_A_CONTROL', tag, type };
   })()`
@@ -164,8 +170,8 @@ export async function setControl({ target, value, checked, frame, tabId: hint })
     if (checkedSettled && valueSettled) break
   }
   const requestedChecked = typeof checked === 'boolean' ? checked : undefined
-  const checkedBefore = typeof result.checked === 'boolean' ? result.checked : undefined
-  const valueBefore = result.value
+  const checkedBefore = typeof result.beforeChecked === 'boolean' ? result.beforeChecked : undefined
+  const valueBefore = result.beforeValue
   const checkedAfter = after?.found && typeof after.checked === 'boolean' ? after.checked : undefined
   const valueAfter = after?.found ? after.value : undefined
   // The call establishes the requested checked state; the framework may paint

@@ -134,6 +134,23 @@ version is the manifest version.
   `FRAME_NOT_FOUND`), and a cross-origin frame fails `FRAME_NOT_READABLE` in
   `bsb_eval` as it already did in `bsb_read`.
 - `bsb_eval` now probes the DOM for a cross-origin frame the frame tree omits and reports `FRAME_NOT_READABLE` like `bsb_read`.
+- `set` reports the value that was there before the write as `valueBefore`/
+  `checkedBefore`, not the value it just wrote.
+- A target that is not valid CSS (`#6`) fails `INVALID_SELECTOR` with a syntax
+  hint instead of `NOT_VISIBLE`; the escaped selector still resolves.
+- `click` and `drag` accept `modifiers` and apply Shift/Ctrl/Alt/Meta to every
+  pointer event; the reply echoes the mask.
+- `click {count:2}` is one native double-click: the second click carries
+  `detail:2` and `dblclick` fires.
+- Any single printable character is a valid `key` (`[`, `]`, `;`, `=`),
+  resolved through its physical code.
+- `hover` reports `matchedCount` and the hovered element.
+- `bsb_pixels` grid replies carry `scale`, `elementWidth`/`elementHeight` and
+  `cellWidth`/`cellHeight` in CSS px; the header names CSS. The element is
+  clipped and captured beyond the viewport, so a background tab and a stale
+  metrics restore no longer hang the call.
+- A click names `newTabId` only for a tab it caused; a concurrent tab is never
+  attributed, and the reply says when it could not be identified.
 - Fixes from the 2026-12-01 reporter pass: the console frame path imports its
   resolver, the click style hash covers 1200 nodes, a numeric frame miss skips
   the DOM URL probe, the key effect uses `holdMs`, and the click falls back to a

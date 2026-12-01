@@ -4,13 +4,14 @@ import { KEY_TEXT_PREFIX_CHARS } from './constants.js'
 import { shared } from './state.js'
 
 /** The tab a click opened, if it opened one after `since`. */
-export function recentCreatedTab(tabId, since) {
+export function recentCreatedTab(tabId, since, expectedUrl) {
   const hit = shared.createdTabs.get(tabId)
   if (hit && hit.at >= since) return hit
-  // Middle-click tabs can lack an opener. The recent list keeps them, including
-  // the no-opener case, so the click reply can still name the new tab.
+  // Middle-click tabs can lack an opener. Only a no-opener tab whose URL is the
+  // clicked target's href is attributed; a concurrent tab opened by another
+  // session during the click must never become this click's newTabId.
   const recent = (shared.recentTabs || [])
-    .filter((tab) => tab.at >= since && (tab.opener === tabId || tab.opener === null))
+    .filter((tab) => tab.at >= since && (tab.opener === tabId || (tab.opener === null && expectedUrl && tab.url === expectedUrl)))
     .sort((a, b) => b.at - a.at)
   return recent[0] ?? null
 }
@@ -235,6 +236,13 @@ export const keySpec = (raw) => {
   // a word ("KeyW", "Digit4") is the physical key.
   if (/^[a-zA-Z0-9]$/.test(name)) {
     return { key: name, code: 'Key' + name.toUpperCase(), vk: name.toUpperCase().charCodeAt(0), text: name }
+  }
+  // Any other single printable character is the key itself: brackets,
+  // semicolons, equals and slashes are common editor shortcuts. The physical
+  // code gives the right key/code/text without a lookup by the caller.
+  if (name.length === 1) {
+    const code = Object.keys(PUNCT_KEYS).find((key) => PUNCT_KEYS[key] === name)
+    if (code) return specForCode(code)
   }
   return CODE_NAME.test(name) ? specForCode(name) : null
 }

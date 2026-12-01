@@ -255,7 +255,13 @@ export function boxOf(selector) {
   } catch {}
   const moved = px !== Math.round(window.scrollX) || py !== Math.round(window.scrollY)
     || pick.r.top !== rect.top || pick.r.left !== rect.left
-  return { x, y, offscreen, hit, matchedCount: matches.length, rendered: rendered.length, scrolled: moved }
+  return {
+    x, y, offscreen, hit, matchedCount: matches.length, rendered: rendered.length, scrolled: moved,
+    tag: pick.el.tagName.toLowerCase(),
+    text: (pick.el.innerText || pick.el.value || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    id: pick.el.id || undefined,
+    href: pick.el.href || undefined,
+  }
 }
 
 /**
@@ -353,6 +359,8 @@ export function textPoint(wantedRaw) {
     text: (best.text || best.label || '').slice(0, 80),
     scrolled,
     matches: out.length,
+    tag: best.el.tagName.toLowerCase(),
+    element: { tag: best.el.tagName.toLowerCase(), text: (best.text || best.label || '').slice(0, 80), id: best.el.id || undefined, href: best.el.href || undefined },
     hit,
     matchedBy: best.byLabel ? 'label' : (best.byText ? 'text' : 'value'),
     ...(viaAncestor ? { viaAncestor: true } : {}),

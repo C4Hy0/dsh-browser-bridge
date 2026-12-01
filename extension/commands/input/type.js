@@ -1,6 +1,6 @@
 // Browser Bridge worker: commands/input/type.js.
 // Keep the module boundaries in docs/SPEC.md in sync.
-import { clearAndType, ensureTyped, readActiveElement, requireEditableTarget, requireInputVisibility, typedValueDidNotLand } from './shared.js'
+import { assertValidSelector, clearAndType, ensureTyped, readActiveElement, requireEditableTarget, requireInputVisibility, typedValueDidNotLand } from './shared.js'
 import { requirePage } from '../tabs.js'
 import { clearForced, ensureLayout, evaluate, evaluateInContext, frameContext, pageMeta, send } from '../../lib/cdp.js'
 import { renderedSelectorExpr } from '../../lib/page.js'
@@ -15,9 +15,10 @@ export async function typePage({ target, text, submit, frame, forceActive: force
     if (forced) await clearForced(tabId, forced)
     return { ...reply, ...inputSuccess(visibility, forced) }
   }
+  const requestedSelector = resolveTarget(target, tabId)
+  await assertValidSelector(tabId, requestedSelector)
   if (frame) {
     const { frame: hit, contextId } = await frameContext(tabId, frame)
-    const requestedSelector = resolveTarget(target, tabId)
     const resolved = await evaluateInContext(tabId, contextId, renderedSelectorExpr(requestedSelector)).catch(() => null)
     if (!resolved || resolved.rendered === 0) {
       throw fail('NOT_VISIBLE', `${requestedSelector} matches ${resolved?.matchedCount ?? 0} node(s) but none has a rendered box; nothing to type into`)
@@ -50,7 +51,6 @@ export async function typePage({ target, text, submit, frame, forceActive: force
       mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted: true, submitChanged, activeElementAfter: activeElementAfter ?? undefined } : {}),
     })
   }
-  const requestedSelector = resolveTarget(target, tabId)
   const resolved = await evaluate(tabId, renderedSelectorExpr(requestedSelector)).catch(() => null)
   if (!resolved || resolved.rendered === 0) {
     throw fail('NOT_VISIBLE', `${requestedSelector} matches ${resolved?.matchedCount ?? 0} node(s) but none has a rendered box; nothing to type into`)

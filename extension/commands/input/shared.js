@@ -40,7 +40,7 @@ export function textNotClickable(report, wanted) {
 
 // A human tapping the same control several times is one gesture; repeating the
 // tool call instead costs a model round trip and trips harness repeat warnings.
-export async function pressAt(tabId, point, count, button = 'left', holdMs = 0) {
+export async function pressAt(tabId, point, count, button = 'left', holdMs = 0, modifiers = 0) {
   const taps = Math.min(Math.max(Math.trunc(Number(count) || 1), 1), 200)
   const gap = taps > 50 ? 25 : 60
   const btn = button === 'right' ? 'right' : button === 'middle' ? 'middle' : 'left'
@@ -50,9 +50,12 @@ export async function pressAt(tabId, point, count, button = 'left', holdMs = 0) 
   // nothing. holdMs keeps the button down; it is ignored for repeated taps
   // because holding one of fifty taps is never what the caller meant.
   const hold = taps === 1 ? Math.min(Math.max(Number(holdMs) || 0, 0), 10000) : 0
-  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y })
+  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, modifiers })
   for (let i = 0; i < taps; i += 1) {
-    const at = { x: point.x, y: point.y, button: btn, buttons, clickCount: 1 }
+    // clickCount rises with the tap: two taps 60 ms apart are one native
+    // double-click (second click detail:2, a dblclick), not two unrelated
+    // clicks that never fire a dblclick listener.
+    const at = { x: point.x, y: point.y, button: btn, buttons, clickCount: i + 1, modifiers }
     await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
     if (hold > 0) await delay(hold)
     await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
@@ -233,6 +236,21 @@ export function typedValueDidNotLand(selector, wanted, observed) {
 }
 
 /** Resolve a click/drag endpoint from either a target/selector or a coordinate. */
+/**
+ * Reject a target that is not valid CSS as a syntax error, not as a hidden node.
+ *
+ * `#6` (an id that starts with a digit) throws in querySelectorAll; the
+ * resolver swallowed the throw and the caller was told the element was hidden.
+ */
+export async function assertValidSelector(tabId, selector) {
+  const problem = await evaluate(tabId, `(() => {
+    try { document.querySelector(${JSON.stringify(selector)}); return '' } catch (error) { return String((error && error.message) || error) }
+  })()`).catch(() => '')
+  if (problem) {
+    throw fail('INVALID_SELECTOR', `invalid selector ${JSON.stringify(selector)}: ${problem}. An id that starts with a digit must be escaped (#\\36 for id "6").`)
+  }
+}
+
 export async function pagePoint(tabId, target, px, py) {
   if (Number.isFinite(Number(px)) && Number.isFinite(Number(py))) return { x: Number(px), y: Number(py) }
   if (!target) return null

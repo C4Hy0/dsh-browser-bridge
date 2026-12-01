@@ -808,7 +808,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
 
   // Hold-to-mine: a click with holdMs must keep the button down, and every
   // click shape must forward it, or the tool reports success on a dead page.
-  assert.ok(/async function pressAt\(tabId, point, count, button = 'left', holdMs = 0\)/.test(workerSource), 'pressAt lost holdMs')
+  assert.ok(/async function pressAt\(tabId, point, count, button = 'left', holdMs = 0, modifiers = 0\)/.test(workerSource), 'pressAt lost holdMs')
   assert.ok(/if \(hold > 0\) await delay\(hold\)/.test(workerSource), 'pressAt no longer holds the button')
   assert.ok(/const holdMs = typeof args\?\.holdMs === 'number'/.test(toolsSource), 'bsb_act does not forward holdMs on click')
   console.log('ok  click honours holdMs (hold-to-mine)')
@@ -1087,6 +1087,19 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/180000/.test(workerSource) && /175000/.test(workerSource), 'the extension command ceilings are back to 45/30 s')
     assert.ok(/\|\| 10000, 200\), 70000\)/.test(workerSource), 'the wait timeout is still capped at 25 s')
     console.log('ok  bridge budget, orphan removal, wait cap and open/tabs scheduling are pinned')
+  }
+
+  // The 2026-12-01 second inbox batch.
+  {
+    assert.ok(/clickCount: i \+ 1/.test(workerSource), 'the taps are not a native double-click')
+    assert.ok(/modifierMask/.test(workerSource) && /modifiers: modifierMask/.test(workerSource), 'pointer modifiers are dropped')
+    assert.ok(/assertValidSelector/.test(workerSource) && /INVALID_SELECTOR/.test(workerSource), 'an invalid selector is reported hidden again')
+    assert.ok(/beforeValue/.test(workerSource) && /result\.beforeValue/.test(workerSource), 'set reports the post-write valueBefore again')
+    assert.ok(/matchedCount = hit\.matches/.test(workerSource) && /element = hit\.element/.test(workerSource), 'hover lost its target identity')
+    assert.ok(/cellWidth/.test(workerSource) && /scale: ratio/.test(workerSource), 'pixels lost the CSS units')
+    assert.ok(/ambiguousNewTab/.test(workerSource) && /tab\.openerTabId === tabId/.test(workerSource), 'a concurrent tab can be misattributed')
+    assert.ok(/PUNCT_KEYS/.test(workerSource), 'a printable punctuation key is rejected again')
+    console.log('ok  the 2026-12-01 second inbox batch is pinned')
   }
 
   // The 2026-12-01 inbox batch.
@@ -1723,11 +1736,11 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/PAGE_FINGERPRINT_EXPR/.test(workerSource) && /pageChanged/.test(clickBody), 'click verify lost its page fingerprint')
     assert.ok(/CLICK_UNCHANGED_HINT/.test(clickBody), 'a verified click that changed nothing lost its hint')
     assert.ok(/const verify = args\?\.verify === true/.test(toolsSource), 'bsb_act does not accept verify')
-    assert.ok(/verify, forceActive/.test(toolsSource), 'bsb_act does not forward verify on click')
+    assert.ok(/verify, modifiers: pointerModifiers, forceActive/.test(toolsSource), 'bsb_act does not forward verify on click')
     assert.ok(/verify: \{ type: 'boolean'/.test(toolsSource), 'bsb_act does not document verify')
     // The skill documents every new field and error.
     const skillText = await readFile(new URL('../skill/browser-bridge/SKILL.md', import.meta.url), 'utf8')
-    for (const needle of ['TEXT_NOT_APPLIED', 'EDITOR_LOST_TEXT', 'NOT_FOCUSED', 'TEXT_NOT_CLICKABLE', 'pageChanged', 'requestedKeys', 'droppedKeys', 'activeElement']) {
+    for (const needle of ['TEXT_NOT_APPLIED', 'EDITOR_LOST_TEXT', 'NOT_FOCUSED', 'TEXT_NOT_CLICKABLE', 'pageChanged', 'requestedKeys', 'droppedKeys', 'activeElement', 'INVALID_SELECTOR', 'READ_ONLY', 'effectUnknown', 'matchedCount', 'count:2', 'cellWidth', 'valueBefore']) {
       assert.ok(skillText.includes(needle), 'the skill does not document ' + needle)
     }
   }

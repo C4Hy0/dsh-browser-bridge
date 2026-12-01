@@ -7,6 +7,7 @@ import { deepFindExpr, renderedSelectorExpr } from '../lib/page.js'
 import { pageVisibility } from '../lib/page-state.js'
 import { shared } from '../lib/state.js'
 import { clampInt, composeFilmstrip, cropPng, delay, fail, frameSignature, frameSize, imageStats, pngSize, preprocessPng, signatureDistance } from '../lib/util.js'
+import { assertValidSelector } from './input/shared.js'
 
 /**
  * Measure the capture target once so a burst can reuse it.
@@ -21,6 +22,7 @@ export async function prepareShot({ fullPage, selector, scale, frame, tabId: hin
   // a slice of a long table that has no element of its own.
   const view = await evaluate(tabId, '({ width: window.innerWidth, height: window.innerHeight })')
   const hasSelector = typeof selector === 'string' && selector.length > 0
+  if (hasSelector) await assertValidSelector(tabId, selector)
   const hasRect = rect !== null && typeof rect === 'object'
   const requestedZoom = Number(scale)
   // A bare rect maps CSS px to image px at the device scale by default; a
@@ -316,7 +318,12 @@ export const sweepMetrics = async (keepTabId = null) => {
     // No persisted list: sweep what this worker knows about.
   }
   for (const tabId of [...shared.metricsTabs]) {
-    if (tabId !== keepTabId) await restoreViewport(tabId, null)
+    if (tabId === keepTabId) continue
+    // A closed tab cannot be restored; its recording already ended. Calling
+    // restoreViewport on it used to wait out a capture budget on the pixels path.
+    const alive = await chrome.tabs.get(tabId).then(() => true, () => false)
+    if (!alive) { shared.metricsTabs.delete(tabId); continue }
+    await Promise.race([restoreViewport(tabId, null).catch(() => undefined), delay(1500)])
   }
 }
 
@@ -1098,11 +1105,24 @@ export async function pixelsPage({ selector, grid, scale, points: wanted, radius
       }
     }
   }
-  const full = await send(tabId, 'Page.captureScreenshot', { format: 'png' })
-  if (!full || !full.data) throw fail('NO_FRAME', 'the page returned an empty screenshot')
-  const dims = pngSize(full.data)
-  const ratio = view && view.w > 0 && dims.width > 0 ? dims.width / view.w : 1
-  const data = await cropPng(full.data, box.x * ratio, box.y * ratio, box.width * ratio, box.height * ratio, zoom)
+  // Clip the element and capture beyond the viewport: a plain viewport
+  // screenshot of a background tab can wait forever for a compositor frame.
+  const scroll = await evaluate(tabId, '({ x: Math.round(scrollX), y: Math.round(scrollY) })').catch(() => ({ x: 0, y: 0 }))
+  const shot = await send(tabId, 'Page.captureScreenshot', {
+    format: 'png',
+    captureBeyondViewport: true,
+    clip: {
+      x: box.x + (scroll?.x ?? 0),
+      y: box.y + (scroll?.y ?? 0),
+      width: Math.max(1, box.width),
+      height: Math.max(1, box.height),
+      scale: zoom,
+    },
+  })
+  if (!shot || !shot.data) throw fail('NO_FRAME', 'the page returned an empty screenshot')
+  const dims = pngSize(shot.data)
+  const ratio = box.width > 0 && dims.width > 0 ? dims.width / box.width / zoom : (view && view.w > 0 && dims.width > 0 ? dims.width / view.w : 1)
+  const data = shot.data
   const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0))
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
   const width = bitmap.width
@@ -1151,7 +1171,7 @@ export async function pixelsPage({ selector, grid, scale, points: wanted, radius
         bright: Math.round((bright / n) * 100) / 100,
       })
     }
-    return { url: (await pageMeta(tabId))?.url ?? '', selector: sel, width, height, points: sampled }
+    return { url: (await pageMeta(tabId))?.url ?? '', selector: sel, width, height, points: sampled, scale: ratio, zoom, elementWidth: box.width, elementHeight: box.height }
   }
   const cells = []
   for (let ry = 0; ry < rows; ry += 1) {
@@ -1186,7 +1206,11 @@ export async function pixelsPage({ selector, grid, scale, points: wanted, radius
     }
     cells.push(row)
   }
-  return { url: (await pageMeta(tabId))?.url ?? '', selector: sel, width, height, cols, rows, cells }
+  return {
+    url: (await pageMeta(tabId))?.url ?? '', selector: sel, width, height, cols, rows, cells,
+    scale: ratio, zoom, elementWidth: box.width, elementHeight: box.height,
+    cellWidth: Math.round((box.width / cols) * 100) / 100, cellHeight: Math.round((box.height / rows) * 100) / 100,
+  }
 }
 
 /** Native image data for one element (img/canvas), so text is read at its real resolution. */

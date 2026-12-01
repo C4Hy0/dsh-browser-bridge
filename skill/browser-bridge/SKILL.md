@@ -41,15 +41,26 @@ http(s) URL and reports `autoNewTab` instead of failing.
    selector and get text/link/image/state/box per match. Use `html` for one
    element; avoid regex over raw HTML.
 3. **Act.** `bsb_act` does one action: `click` (`target`/`@eN`/`text`/`x,y`;
-   `targets` batch; `all`; `verify:true` for a page fingerprint before and
-   after), `hover`, `type` (+`submit`), `set` (sliders, framework-bound
-   inputs), `select`, `key` (`holdMs`, `keys` as a real chord, `text` to send
+   `targets` batch; `all`; `count:2` for one native double-click that fires
+   `dblclick`; `modifiers` to hold Shift/Ctrl/Alt/Meta during the press;
+   `verify:true` for a page fingerprint before and after), `hover` (reports
+   `matchedCount` and the hovered `element`), `type` (+`submit`), `set`
+   (sliders, framework-bound inputs; the reply carries the pre-write
+   `valueBefore`/`checkedBefore`), `select`, `key` (`holdMs`, `keys` as a real
+   chord, any single printable character including `[` and `]`, `text` to send
    one real key event per character, `steps` for timed sequences,
    `measure`/`settle` for canvas games), `scroll`, `wheel`, `drag` (with
-   `path` for sliders/maps), `drop`, `upload` (a file input, or `x,y` over
-   the control that opens the chooser), `paste` (clipboard-backed, see Forms),
+   `path` for sliders/maps, `modifiers` for a constrained drag), `drop`,
+   `upload` (a file input, or `x,y` over the control that opens the chooser),
+   `paste` (clipboard-backed, see Forms; a read-only target fails `READ_ONLY`),
    `drive`/`measure` (canvas steering/state), `forceActive`/`releaseActive`
    (page-lifecycle override).
+
+   A click reports `newTabId` only for a tab it caused: its own opener, or a
+   middle-click tab whose URL is the clicked link. A tab another session opens
+   during the click is never named. An invalid selector such as `#6` fails
+   `INVALID_SELECTOR` with a syntax hint; an id that starts with a digit is
+   escaped as `#\36`.
 4. **Wait properly.** After a click that loads or animates, use `bsb_wait_for`
    (`selector`, `text`, `url`, `expression`, `network`), never `sleep`. For
    timed UIs, `firstSelector` presses then waits; `clickSelector` presses the
@@ -59,8 +70,13 @@ http(s) URL and reports `autoNewTab` instead of failing.
    assume a click landed just because no error came back. `bsb_read` returns a
    `state:` line and a `hint:` for an error page, an interstitial or a splash
    skeleton. For a menu, grid or canvas control, pass `verify:true` to the click:
-   the reply then carries `pageChanged` and, when nothing moved, a `hint` that
-   the press may not have landed. When `click {text:"..."}` finds no hittable
+   the reply then carries `pageChanged` and, when nothing moved,
+   `effectUnknown:true` with a `hint` that the press may not have landed. The
+   fingerprint covers class/style/aria state, so a moved box or a highlighted
+   tab counts as a change; an async or canvas change can still be invisible, so
+   read the page before pressing again. A simple `key` press reports the same
+   `pageChanged`/`effectUnknown` pair and hint when the page did not change (an
+   ignored Enter, for example). When `click {text:"..."}` finds no hittable
    node it fails `TEXT_NOT_CLICKABLE` with a `reason` and up to five
    `candidates:[{selector, tag, box, visible, pointerEvents, ariaHidden}]`, which
    is how a string returned by `bsb_read` but painted by a zero-size,
@@ -68,9 +84,12 @@ http(s) URL and reports `autoNewTab` instead of failing.
    box with `click x,y` or the nearest clickable ancestor.
 6. **Clean up.** Close every tab you opened for the task, including fixture,
    scenario, and acceptance-test tabs, with
-   `bsb_tabs {action:"close", tabId:<id>}`. Leave a tab open only when you are
-   presenting it to the user, and name it in the answer. Never close a tab you
-   did not open; the user's tabs are off limits.
+   `bsb_tabs {action:"close", tabId:<id>}`. A tab that shows a beforeunload
+   prompt refuses the close with a fast `BEFOREUNLOAD` and the dialog, without
+   waiting out the bridge budget; pass `confirm:true` to accept Leave and close
+   it, only for a tab you opened. Leave a tab open only when you are presenting
+   it to the user, and name it in the answer. Never close a tab you did not
+   open; the user's tabs are off limits.
 
 ## Navigation truth and page state
 
@@ -85,7 +104,9 @@ whose app never booted. The replies now carry that difference.
   navigation), `readyState`, `bodyTextLen`, `elementCount`, and a `hint` when
   the document is a chrome-error page, an empty shell/interstitial, or a
   full-page splash. A 429 is named in `httpStatus` with no `bsb_observe`
-  network capture armed first.
+  network capture armed first. A 4xx hint is terminal: it names the status and
+  says the path does not exist or is not permitted, so retrying the same URL
+  will not help. A 5xx, 429 or network failure keeps the retry advice.
 - A browser-internal tracked tab (`chrome://newtab/` on a fresh profile) no
   longer blocks the first `bsb_open`: the worker opens a tab, sets
   `autoNewTab:true`, `blockedTabId` and `autoNewTabReason`, and tracks it. You
@@ -124,9 +145,11 @@ whose app never booted. The replies now carry that difference.
 - No content verdict is asserted before `readyState` is `complete`: while a
   document is `loading` or `interactive` the hint says
   `document still loading ... no content verdict yet` instead of calling 0
-  chars and 0 elements an interstitial. At `complete`, the WAF/empty-shell hint
-  (for example 14 chars, 15 elements, HTTP 200) still fires. Read again when the
-  state line says `complete`.
+  chars and 0 elements an interstitial. At `complete`, the empty-shell hint
+  requires under 8 characters of body text, so a small fully rendered app page
+  (a 25-character page is normal) is not called unrendered; a genuine
+  zero-content WAF/splash page still is. Read again when the state line says
+  `complete`.
 
 ## Eval targeting
 
@@ -227,7 +250,10 @@ tracked tab, so one agent's open never retargets another agent's reads.
 - `bsb_pixels` is cheaper than a screenshot when you only need numbers: a grid of
   r/g/b/luminance/bright share, or exact `points` in element-local CSS px for
   hex boards, sprite sheets and marker positions. Prefer it to writing a PNG
-  decoder.
+  decoder. The grid reply carries the bitmap `width`/`height`, the element's
+  CSS `elementWidth`/`elementHeight`, `scale` (image px per CSS px) and
+  `cellWidth`/`cellHeight` in CSS; convert a grid cell to a point with the CSS
+  cell size, never the bitmap size.
 - Page tools take `frame` (frame id/prefix, URL substring, or index):
   `bsb_read`, `bsb_act`, `bsb_eval`, `bsb_wait_for`, `bsb_capture`,
   `bsb_pixels` and `bsb_observe`. List them with `bsb_eval`:
@@ -262,10 +288,14 @@ tracked tab, so one agent's open never retargets another agent's reads.
 
 - `bsb_observe kind:"network" action:"start"` before the action; `action:"log"`
   returns url/method/status/mime and body sizes; `detail:"full"` or `fields`
-  adds headers/bodies. Stop with `action:"stop"`.
+  adds headers/bodies. `action:"clear"` discards the captured entries and
+  keeps the capture running; `action:"stop"` ends it.
 - `bsb_observe kind:"console"` for uncaught errors and `console.log` when the UI
-  stops updating. `kind:"timeline"` samples an element's box (and canvas colour
-  grid/fps) over time.
+  stops updating. The capture covers the top document and same-origin children
+  and says so in its `scope`; pass `frame` to name a frame. A cross-origin
+  iframe is a separate target and fails `FRAME_NOT_READABLE` rather than
+  silently returning only parent entries. `kind:"timeline"` samples an
+  element's box (and canvas colour grid/fps) over time.
 - For an authenticated API, `bsb_eval` a `fetch` inside the page so the page's
   cookies, Referer and CORS context apply. `curl` loses them and 403s.
 - Downloads are not observable; track the request and verify the file on the
@@ -274,9 +304,13 @@ tracked tab, so one agent's open never retargets another agent's reads.
 ## Forms, files, dialogs
 
 - `type` targets an input and verifies the value landed; `submit:true` presses
-  Enter. `set` handles sliders/checkboxes and framework-bound inputs; `select`
-  chooses an option; `drop` handles drag-drop zones. JS dialogs during a read
-  are auto-dismissed and reported.
+  Enter. `set` handles sliders/checkboxes and framework-bound inputs and
+  reports the value that was there before the write as `valueBefore`/
+  `checkedBefore` (never the value it just wrote); it resolves the rendered
+  match and reports `matchedCount`/`resolvedSelector`, so a hidden first
+  duplicate is not the silent target. `select` chooses an option; `drop`
+  handles drag-drop zones. JS dialogs during a read are auto-dismissed and
+  reported.
 - `upload` takes local file paths. Pass `target` when the file input itself is
   in the top document, or `frame` plus `target` when it is in a frame the tab
   can read. When the input sits in a cross-origin frame the tab cannot read,
@@ -292,11 +326,13 @@ tracked tab, so one agent's open never retargets another agent's reads.
   writes the text to the OS clipboard (the extension holds `clipboardWrite`)
   and sends a real Ctrl+V/Command+V whose key event carries Blink's `paste`
   edit command, so Sheets explodes a TSV into cells and Docs takes a long
-  block in one shot. That replaces the clipboard contents. If the clipboard is
-  unavailable (older Chrome, no permission) it falls back to one CDP
-  `Input.insertText` run and reports `mode:"insertText"` with a note: that is
-  not a native paste, does not fire the page's paste handler, and does not
-  explode TSV. The reply carries `chars`, `truncated` (above 100000
+  block in one shot. That replaces the clipboard contents. A read-only target
+  (a Monaco editor signed out of editing, a `readonly` input) is refused with
+  `READ_ONLY` before anything is sent instead of claiming success. If the
+  clipboard is unavailable (older Chrome, no permission) it falls back to one
+  CDP `Input.insertText` run and reports `mode:"insertText"` with a note:
+  that is not a native paste, does not fire the page's paste handler, and does
+  not explode TSV. The reply carries `chars`, `truncated` (above 100000
   characters), `mode` and `applied`. Click the field or cell first (or pass
   `target`); to paste inside a frame, click the editor there first, the paste
   goes to whatever is focused. `key` text mode stops at 1000 keys; paste does
@@ -328,25 +364,37 @@ tracked tab, so one agent's open never retargets another agent's reads.
   text: a reply carries `textLenBefore`/`textLenAfter`, a run whose typed prefix
   is absent fails `TEXT_NOT_APPLIED`, and a run that leaves the document shorter
   fails `EDITOR_LOST_TEXT` even when the prefix is present (a replaced selection
-  is not reported as success). A canvas game whose active element is body, and a
+  is not reported as success). When the focused editor changed or closed during
+  the run (a single-line rename editor committing), the text lengths describe
+  different targets, so the reply is `textVerified:false` with a note instead of
+  a false `EDITOR_LOST_TEXT`. A canvas game whose active element is body, and a
   hidden or offscreen key shim, are never subject to that check.
 - `keys:[...]` is a real chord: a modifier name in the list (`ControlLeft`,
   `AltLeft`, `ShiftLeft`, `MetaLeft`, or the bare `Control`, `Alt`, `Shift`,
   `Meta`) is held while the other keys fire, and the reply's `modifiers` reports
   the mask that was applied. `modifiers:["Control","Alt"]` with a single `key`
   still works and produces the same mask, so either spelling delivers
-  Ctrl+Alt+1.
+  Ctrl+Alt+1. A single printable punctuation key (`[`, `]`, `;`, `=`, `/`) is
+  accepted directly; the matching physical code works too. `click` and `drag`
+  also take `modifiers` and apply the mask to every pointer event (a
+  Shift-constrained drag), echoing it in `modifiers`.
 - `bsb_act action:"wheel"` sends a real wheel event at x/y for maps, zoom and
-  panels that listen to `wheel` rather than `scroll`.
+  panels that listen to `wheel` rather than `scroll`. On a canvas or a page with
+  no scrollable element the reply is `applied:true, dispatched:true,
+  scrolled:false, pageHandled:true, effectUnknown:true` (plus `canvas:true`),
+  because the page may have zoomed or panned; a scrollable element that does
+  not move is still a failed no-op.
 - To run code before a page's own scripts (hook WebAssembly or fetch, patch a
   loader, seed state on every load), install a document-start script with
   `bsb_eval {installOnNewDocument:true, expression:"..."}`. List it with
   `listOnNewDocument`, remove it with `removeOnNewDocument` and the returned
   `scriptId`. It runs in every new document of the tab, including reloads, until
   removed or the debugger detaches. This is page code, not the read-only world.
-- A cross-origin iframe cannot be read from the tab target. `bsb_read` with
-  `frame:` fails with `FRAME_NOT_READABLE` naming the frame; open that URL
-  directly or read the frame element instead.
+- A cross-origin iframe cannot be read from the tab target. `bsb_read` and
+  `bsb_eval` with `frame:` both fail with `FRAME_NOT_READABLE` naming the
+  frame; open that URL directly or read the frame element instead. A numeric
+  frame arg is an exact zero-based index: `frame:"1"` on a one-iframe page is
+  `FRAME_NOT_FOUND`, never a URL-substring match on `127.0.0.1`.
 
 ## Safety and neutrality
 
@@ -392,15 +440,24 @@ tracked tab, so one agent's open never retargets another agent's reads.
 | `activate:true` did not make the page visible | read `reason`; a minimized window stays hidden, restore it yourself |
 | Element not found | `bsb_read` text, check shadow/iframe, wait for it (`bsb_wait_for`) |
 | Wait matched a hidden node | prefer `visible:true`; read `matchedVisibility`/`matchedBox` |
-| Click did nothing | enable/stable wait, scroll into view, try `@eN`, check overlay/iframe; retry with `verify:true` and read `pageChanged`/`hint` |
+| Click did nothing | enable/stable wait, scroll into view, try `@eN`, check overlay/iframe; retry with `verify:true` and read `pageChanged`/`effectUnknown`/`hint`. A class/style/aria change counts, but an async or canvas change can still be invisible, so read before pressing again |
 | Click by text says the text is absent | read `reason` and `candidates`: a zero-size, `pointer-events:none` or `aria-hidden` node holds the text. Press a candidate box or its nearest clickable ancestor |
 | Typing lost / `TYPE_NOT_APPLIED` | read the value back; check the target is the visible editor, not an offscreen measurer; `submit`; check masks/framework setter |
 | `NOT_FOCUSED` on type | read `activeElement`: the page moved focus elsewhere (a name box handing focus to the grid, an overlay, a disabled field). Click the target again and check it is not covered |
-| Key text absent or `EDITOR_LOST_TEXT` | read `textLenBefore`/`textLenAfter`, `textSource` and the excerpt: the run did not land or the editor ate the selection. `textSource:"document-mirror"` means a canvas editor (Google Docs) was measured through its text mirror. Re-read the page before retrying |
+| Key text absent or `EDITOR_LOST_TEXT` | read `textLenBefore`/`textLenAfter`, `textSource` and the excerpt: the run did not land or the editor ate the selection. `textSource:"document-mirror"` means a canvas editor (Google Docs) was measured through its text mirror. If the focused editor changed or closed during the run, the reply is `textVerified:false` with a note (the value may have committed), not `EDITOR_LOST_TEXT`. Re-read the page before retrying |
 | `textVerified:false` on a key text run | the focused element was not a measurable editor (a canvas game, an iframe target). The note says why; confirm the result with `bsb_read` or `bsb_capture` |
+| `INVALID_SELECTOR` on `#6` | the selector is not valid CSS, not a hidden node; an id that starts with a digit is escaped as `#\36`. Re-read the escaped selector from `bsb_read` |
+| `set` reports `valueBefore` equal to the value it wrote | old build; the current one reports the pre-write state in `valueBefore`/`checkedBefore`. Check the extension build |
+| Hover hit an ambiguous text | read `matchedCount` and `element` in the reply; hover a narrower selector or the element the read names |
+| `newTabId` names a tab the click did not open | the current build names only a tab the click caused (its opener, or a middle-click tab whose URL is the clicked link). A concurrent tab is ignored, or a hint says it was not attributed |
+| Grid cell math is off by the device pixel ratio | use `scale`, `elementWidth`/`elementHeight` and `cellWidth`/`cellHeight` from the reply, not `width`/`height` (the bitmap) |
+| A double-click did nothing | `click count:2` is one native double-click (second click `detail:2`, `dblclick` fires); two single taps never fire it |
+| `key "]"` or another punctuation key is rejected | old build; any single printable character is accepted now, or use the physical code such as `BracketRight` |
+| Network `clear` is rejected | old build; `action:"clear"` discards the capture and returns `cleared:true` |
+| Console misses a cross-origin iframe | the capture is top-document; pass `frame` and expect `FRAME_NOT_READABLE` for a cross-origin frame, or open the frame URL in its own tab |
 | Long `key text` run lost its tail | read `truncated`/`droppedKeys`: the cap is 5000 characters per call. Send the rest in a second call |
 | `keys:[...]` shortcut did not fire | read `modifiers` in the reply; a chord that was not delivered reports `modifiers:0`. Use `keys` with modifier names or `key` plus `modifiers:["Control"]` |
-| Paste inserted nothing | click the field or cell first (or pass `target`); read `mode` and the note: `insertText` is not a native paste; front the tab so the browser paste command is enabled |
+| Paste inserted nothing | the target is read-only (`READ_ONLY`); click the field or cell first (or pass `target`); read `mode` and the note: `insertText` is not a native paste; front the tab so the browser paste command is enabled |
 | `upload` cannot reach the frame | a same-origin picker iframe (Drive/Sheets import) works with `frame` + `target:"input[type=file]"`; a cross-site out-of-process frame fails with `FRAME_NOT_READABLE`. Set files on a top-document input, or use the frame route. The native chooser route is disabled (it crashed the renderer) |
 | Canvas has no text | `bsb_eval`, `bsb_pixels`, `bsb_capture`; map canvas coordinates |
 | Feed read returns few or 0 items | read `reason`, `matched` and `unkeyed`; a hidden tab needs `forceActive:true`, placeholders need a better selector, and `scroll:true` is what collects beyond one viewport |

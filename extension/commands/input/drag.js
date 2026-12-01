@@ -12,9 +12,13 @@ import { delay, fail, inputSuccess, recentDialog, resolveTarget } from '../../li
  * Sliders, jigsaw pieces and map panes only react to a pointer stream
  * (mousedown → mousemove* → mouseup); a click at the destination does nothing.
  */
-export async function dragPage({ target, toTarget, x, y, toX, toY, frame, steps, holdMs, path, instant, forceActive: forceWanted, tabId: hint }) {
+export async function dragPage({ target, toTarget, x, y, toX, toY, frame, steps, holdMs, path, instant, modifiers, forceActive: forceWanted, tabId: hint }) {
   const tabId = await requirePage(hint)
   const { visibility, forced } = await requireInputVisibility(tabId, 'drag', forceWanted)
+  const modifierMask = (Array.isArray(modifiers) ? modifiers : []).reduce(
+    (all, name) => all | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }[String(name).toLowerCase()] || 0),
+    0,
+  )
   const finish = async (reply) => {
     if (forced) await clearForced(tabId, forced)
     return { ...reply, ...inputSuccess(visibility, forced) }
@@ -27,8 +31,8 @@ export async function dragPage({ target, toTarget, x, y, toX, toY, frame, steps,
       .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
     if (points.length < 2) throw fail('BAD_ARGUMENT', 'drag path needs at least two finite points')
     const capped = points.length > 240 ? points.filter((_, i) => i % Math.ceil(points.length / 240) === 0) : points
-    const press = { type: 'mouseMoved', x: capped[0].x, y: capped[0].y }
-    const down = { type: 'mousePressed', x: capped[0].x, y: capped[0].y, button: 'left', buttons: 1, clickCount: 1 }
+    const press = { type: 'mouseMoved', x: capped[0].x, y: capped[0].y, modifiers: modifierMask }
+    const down = { type: 'mousePressed', x: capped[0].x, y: capped[0].y, button: 'left', buttons: 1, clickCount: 1, modifiers: modifierMask }
     if (instant) {
       // Fire-and-forget: one CDP session processes messages in order, so the
       // pointer stream stays ordered without a round trip per move. Long
@@ -36,29 +40,29 @@ export async function dragPage({ target, toTarget, x, y, toX, toY, frame, steps,
       await send(tabId, 'Input.dispatchMouseEvent', press)
       await send(tabId, 'Input.dispatchMouseEvent', down)
       for (let i = 1; i < capped.length; i += 1) {
-        void send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: capped[i].x, y: capped[i].y, button: 'left', buttons: 1 }).catch(() => {})
+        void send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: capped[i].x, y: capped[i].y, button: 'left', buttons: 1, modifiers: modifierMask }).catch(() => {})
       }
       const holdInstant = Math.min(Math.max(Number(holdMs) || 0, 0), 3000)
       if (holdInstant > 0) await delay(holdInstant)
       const lastInstant = capped[capped.length - 1]
-      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: lastInstant.x, y: lastInstant.y, button: 'left', buttons: 0, clickCount: 1 })
+      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: lastInstant.x, y: lastInstant.y, button: 'left', buttons: 0, clickCount: 1, modifiers: modifierMask })
       await delay(250)
       const metaInstant = await pageMeta(tabId)
-      return finish({ url: metaInstant?.url ?? '', title: metaInstant?.title ?? '', from: capped[0], to: lastInstant, points: capped.length, instant: true, dialog: recentDialog(tabId) })
+      return finish({ url: metaInstant?.url ?? '', title: metaInstant?.title ?? '', from: capped[0], to: lastInstant, points: capped.length, instant: true, modifiers: modifierMask, dialog: recentDialog(tabId) })
     }
     await send(tabId, 'Input.dispatchMouseEvent', press)
     await send(tabId, 'Input.dispatchMouseEvent', down)
     for (let i = 1; i < capped.length; i += 1) {
-      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: capped[i].x, y: capped[i].y, button: 'left', buttons: 1 })
+      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: capped[i].x, y: capped[i].y, button: 'left', buttons: 1, modifiers: modifierMask })
       await delay(8)
     }
     const hold = Math.min(Math.max(Number(holdMs) || 0, 0), 3000)
     if (hold > 0) await delay(hold)
     const last = capped[capped.length - 1]
-    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 })
+    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1, modifiers: modifierMask })
     await delay(250)
     const meta = await pageMeta(tabId)
-    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', from: capped[0], to: last, points: capped.length, dialog: recentDialog(tabId) })
+    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', from: capped[0], to: last, points: capped.length, modifiers: modifierMask, dialog: recentDialog(tabId) })
   }
   let from = null
   let to = null
@@ -86,20 +90,20 @@ export async function dragPage({ target, toTarget, x, y, toX, toY, frame, steps,
     throw fail('BAD_ARGUMENT', 'drag needs a start (target or x/y) and an end (toTarget or toX and/or toY)')
   }
   const count = Math.min(Math.max(Math.trunc(Number(steps) || 14), 2), 120)
-  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y })
-  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 })
+  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y, modifiers: modifierMask })
+  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1, modifiers: modifierMask })
   for (let i = 1; i <= count; i += 1) {
     const pointX = from.x + ((to.x - from.x) * i) / count
     const pointY = from.y + ((to.y - from.y) * i) / count
-    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pointX, y: pointY, button: 'left', buttons: 1 })
+    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pointX, y: pointY, button: 'left', buttons: 1, modifiers: modifierMask })
     await delay(16)
   }
   const hold = Math.min(Math.max(Number(holdMs) || 0, 0), 3000)
   if (hold > 0) await delay(hold)
-  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 })
+  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1, modifiers: modifierMask })
   await delay(250)
   const meta = await pageMeta(tabId)
-  return finish({ url: meta?.url ?? '', title: meta?.title ?? '', from, to, steps: count, ...(frameId ? { frameId } : {}), dialog: recentDialog(tabId) })
+  return finish({ url: meta?.url ?? '', title: meta?.title ?? '', from, to, steps: count, modifiers: modifierMask, ...(frameId ? { frameId } : {}), dialog: recentDialog(tabId) })
 }
 
 export async function dropPage({ target, x, y, files, text, mimeType, frame, forceActive: forceWanted, tabId: hint }) {

@@ -1189,6 +1189,12 @@ export function registerTools(ctx, bridge, options = {}) {
           height: { type: 'number' },
           cols: { type: 'number' },
           rows: { type: 'number' },
+          scale: { type: 'number' },
+          zoom: { type: 'number' },
+          elementWidth: { type: 'number' },
+          elementHeight: { type: 'number' },
+          cellWidth: { type: 'number' },
+          cellHeight: { type: 'number' },
           points: {
             type: 'array',
             items: {
@@ -1243,7 +1249,7 @@ export function registerTools(ctx, bridge, options = {}) {
         const bright = flat.length ? Math.round((flat.reduce((sum, cell) => sum + (cell.bright ?? 0), 0) / flat.length) * 100) / 100 : 0
         return [
           textBlock(
-            `pixels "${value?.selector ?? ''}" — ${value?.cols ?? 0}x${value?.rows ?? 0} cells of ${value?.width ?? 0}x${value?.height ?? 0}\n${art}\nmean luminance ${mean} · bright share ${bright}`,
+            `pixels "${value?.selector ?? ''}" — ${value?.cols ?? 0}x${value?.rows ?? 0} cells of ${value?.cellWidth ?? 0}x${value?.cellHeight ?? 0} CSS px (element ${value?.elementWidth ?? 0}x${value?.elementHeight ?? 0} CSS, scale ${value?.scale ?? 1})\n${art}\nmean luminance ${mean} · bright share ${bright}`,
           ),
         ]
       },
@@ -1264,7 +1270,7 @@ export function registerTools(ctx, bridge, options = {}) {
   register({
     name: 'bsb_act',
     description:
-      'Perform ONE input action. Use for every click, keystroke, paste, drag, slider, scroll, file upload and canvas-game input. click: target|@eN|text|x,y (+count, all, targets, button, verify). hover: target|text|x,y. type: target+text (+submit); it refuses a zero-size, offscreen or hidden target instead of reporting an empty write, verifies the value after typing, reports activeElement/valueAfter (and activeElementAfter with submit), and fails NOT_FOCUSED when focus landed elsewhere. paste: text into the focused element (target focuses one first); by default it writes the text to the OS clipboard and sends a real Ctrl+V/Command+V paste command, so TSV explodes into spreadsheet cells and a long block lands in one call, at the cost of replacing the clipboard contents. When the clipboard is unavailable it falls back to one CDP Input.insertText run and reports mode:"insertText", which is not a native paste and does not explode TSV; the reply carries chars, truncated, mode and applied. Paste is not limited to key text mode\'s 1000-key cap: text above 100000 characters is truncated and reported with truncated:true. set: target+value|checked (sliders, framework-bound inputs). select: target+value|label|index. key: key|keys+modifiers (+holdMs, steps for timed UIs, measure/settle for canvas state). keys with modifier names (ControlLeft, AltLeft, ShiftLeft, MetaLeft, Control, Alt, Shift, Meta) is a real chord: the mask is applied to the main key and reported in modifiers. drive: x,y in GAME coordinates or route[] - closed-loop steering of a canvas sprite. measure: read-only canvas sprite state. forceActive: opt-in wake of a hidden or paused page; hold with mode "hold" until releaseActive. scroll, drag (+path), drop, upload, wheel (x,y + deltaX/deltaY). upload takes target (a top-document file input) or frame plus target for a frame in the tab DOM tree, including a same-origin picker iframe such as the Drive/Sheets import dialog; a cross-site out-of-process frame fails with FRAME_NOT_READABLE, and the native chooser route is disabled because it crashed the renderer on live tests. Input actions (click, hover, type, paste, key, drag, drop, wheel) fail with TAB_NOT_VISIBLE on a hidden page: nothing is sent and nothing replays, unless forceActive:true is passed for that action; scroll, set and select still work because they dispatch no input, and so does upload when target is itself a file input. key accepts text to send each character as a real key event (+keyDelayMs); "\\t" is sent as Tab, "\\n"/"\\r" as Enter, and other control characters fail with BAD_ARGUMENT; the reply counts tabs and enters, sends up to 5000 characters and reports requestedKeys/sentKeys/truncated/droppedKeys. When the focused element is an editor, a key text run is verified and fails TEXT_NOT_APPLIED or EDITOR_LOST_TEXT with textLenBefore/textLenAfter, textSource and an excerpt; a canvas editor with a document text mirror (Google Docs) is measured through the mirror, and a run that cannot be measured reports textVerified:false with a note instead of omitting the fields. A run over 200 characters into an editable element inserts in one input event and reports mode:"insertText" (not keydown per character). click text that finds no hittable node fails TEXT_NOT_CLICKABLE with a reason, candidates and their boxes. click verify:true reports pageChanged, and a verified no-op returns applied:false with dispatched:true and a hint. A click that opens a tab reports newTabId (it is not tracked). A point covered by another element fails TARGET_COVERED instead of pressing the cover. x/y are viewport CSS px unless the action says game coordinates.',
+      'Perform ONE input action. Use for every click, keystroke, paste, drag, slider, scroll, file upload and canvas-game input. click: target|@eN|text|x,y (+count, all, targets, button, verify). hover: target|text|x,y. type: target+text (+submit); it refuses a zero-size, offscreen or hidden target instead of reporting an empty write, verifies the value after typing, reports activeElement/valueAfter (and activeElementAfter with submit), and fails NOT_FOCUSED when focus landed elsewhere. paste: text into the focused element (target focuses one first); by default it writes the text to the OS clipboard and sends a real Ctrl+V/Command+V paste command, so TSV explodes into spreadsheet cells and a long block lands in one call, at the cost of replacing the clipboard contents. When the clipboard is unavailable it falls back to one CDP Input.insertText run and reports mode:"insertText", which is not a native paste and does not explode TSV; the reply carries chars, truncated, mode and applied. Paste is not limited to key text mode\'s 1000-key cap: text above 100000 characters is truncated and reported with truncated:true. set: target+value|checked (sliders, framework-bound inputs). select: target+value|label|index. key: key|keys+modifiers (+holdMs, steps for timed UIs, measure/settle for canvas state). keys with modifier names (ControlLeft, AltLeft, ShiftLeft, MetaLeft, Control, Alt, Shift, Meta) is a real chord: the mask is applied to the main key and reported in modifiers. drive: x,y in GAME coordinates or route[] - closed-loop steering of a canvas sprite. measure: read-only canvas sprite state. forceActive: opt-in wake of a hidden or paused page; hold with mode "hold" until releaseActive. scroll, drag (+path), drop, upload, wheel (x,y + deltaX/deltaY). upload takes target (a top-document file input) or frame plus target for a frame in the tab DOM tree, including a same-origin picker iframe such as the Drive/Sheets import dialog; a cross-site out-of-process frame fails with FRAME_NOT_READABLE, and the native chooser route is disabled because it crashed the renderer on live tests. Input actions (click, hover, type, paste, key, drag, drop, wheel) fail with TAB_NOT_VISIBLE on a hidden page: nothing is sent and nothing replays, unless forceActive:true is passed for that action; scroll, set and select still work because they dispatch no input, and so does upload when target is itself a file input. key accepts text to send each character as a real key event (+keyDelayMs); "\\t" is sent as Tab, "\\n"/"\\r" as Enter, and other control characters fail with BAD_ARGUMENT; the reply counts tabs and enters, sends up to 5000 characters and reports requestedKeys/sentKeys/truncated/droppedKeys. When the focused element is an editor, a key text run is verified and fails TEXT_NOT_APPLIED or EDITOR_LOST_TEXT with textLenBefore/textLenAfter, textSource and an excerpt; a canvas editor with a document text mirror (Google Docs) is measured through the mirror, and a run that cannot be measured reports textVerified:false with a note instead of omitting the fields. A run over 200 characters into an editable element inserts in one input event and reports mode:"insertText" (not keydown per character). click text that finds no hittable node fails TEXT_NOT_CLICKABLE with a reason, candidates and their boxes. click verify:true reports pageChanged, and a verified no-op returns applied:false with dispatched:true and a hint. A click that opens a tab reports newTabId only when the tab belongs to this click (its opener, or the clicked link URL); a concurrent tab is never named. click count:2 is one native double-click; click and drag accept modifiers and echo the mask. hover reports matchedCount and the element it hovered. set reports the pre-write valueBefore/checkedBefore. An invalid selector fails INVALID_SELECTOR with a syntax hint, not NOT_VISIBLE. bsb_pixels grid replies carry scale and element/cell sizes in CSS px. A click that opens a tab reports newTabId (it is not tracked). A point covered by another element fails TARGET_COVERED instead of pressing the cover. x/y are viewport CSS px unless the action says game coordinates.',
     parameters: input({
       action: {
         type: 'string',
@@ -1280,7 +1286,7 @@ export function registerTools(ctx, bridge, options = {}) {
       toTarget: { type: 'string', description: 'drag: drop target.' },
       toX: { type: 'number', description: 'drag: drop x.' },
       toY: { type: 'number', description: 'drag: drop y.' },
-      count: { type: 'number', description: 'click: taps, 1-200. key: repeats.' },
+      count: { type: 'number', description: 'click: clicks, 1-200; 2 is one native double-click (fires dblclick), not two taps. key: repeats.' },
       button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'click: mouse button (default left).' },
       all: { type: 'boolean', description: 'click: press every match.' },
       targets: {
@@ -1296,7 +1302,7 @@ export function registerTools(ctx, bridge, options = {}) {
       selector: { type: 'string', description: 'scroll: element to bring into view.' },
       key: { type: 'string', description: 'key: "Enter", "ArrowRight", "Escape", or one letter/digit.' },
       keys: { type: 'array', items: { type: 'string' }, description: 'key: keys pressed as one chord. A modifier name here (ControlLeft, AltLeft, ShiftLeft, MetaLeft, or Control/Alt/Shift/Meta) sets the real modifier mask on the other keys and the reply reports it in modifiers.' },
-      modifiers: { type: 'array', items: { type: 'string' }, description: 'key: Alt, Control, Meta, Shift.' },
+      modifiers: { type: 'array', items: { type: 'string' }, description: 'key/click/drag/wheel: Alt, Control, Meta, Shift. click and drag apply the mask to every pointer event and echo it in modifiers.' },
       holdMs: { type: 'number', description: 'key/click/drag: hold time in ms, 0-10000. On click it keeps the button down (hold-to-mine); ignored for count>1.' },
       keyDelayMs: { type: 'number', description: 'key with text: pause between characters in ms (default 40, 8-500).' },
       verify: { type: 'boolean', description: 'click: snapshot a cheap page fingerprint (URL, title, element count, body text length, focused element) before and after, and return pageChanged plus a hint when nothing changed. Opt-in; adds no wait and no DOM write.' },
@@ -1357,13 +1363,14 @@ export function registerTools(ctx, bridge, options = {}) {
         // press that changed nothing is visible in the reply instead of looking
         // like a success.
         const verify = args?.verify === true ? true : undefined
-        if (targets && targets.length) return send('click', { targets, verify, forceActive: args?.forceActive === true })
-        if (args?.all === true && target) return send('click', { target, all: true, verify, forceActive: args?.forceActive === true })
-        if (frame) return send('click', { target, text, frame, count, button, holdMs, verify, forceActive: args?.forceActive === true })
-        if (typeof args?.x === 'number' && typeof args?.y === 'number') return send('click', { x: args.x, y: args.y, count, button, holdMs, verify, forceActive: args?.forceActive === true })
-        if (text) return send('click', { text, count, button, holdMs, verify, forceActive: args?.forceActive === true })
+        const pointerModifiers = Array.isArray(args?.modifiers) ? args.modifiers : undefined
+        if (targets && targets.length) return send('click', { targets, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
+        if (args?.all === true && target) return send('click', { target, all: true, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
+        if (frame) return send('click', { target, text, frame, count, button, holdMs, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
+        if (typeof args?.x === 'number' && typeof args?.y === 'number') return send('click', { x: args.x, y: args.y, count, button, holdMs, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
+        if (text) return send('click', { text, count, button, holdMs, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
         if (!target) throw new Error('click needs target, text, or x/y')
-        return send('click', { target, count, button, holdMs, verify, forceActive: args?.forceActive === true })
+        return send('click', { target, count, button, holdMs, verify, modifiers: pointerModifiers, forceActive: args?.forceActive === true })
       }
       if (action === 'hover') return send('hover', { target: stringArg(args, 'target'), text: stringArg(args, 'text'), x: args?.x, y: args?.y, frame, forceActive: args?.forceActive === true })
       if (action === 'type') {
@@ -1380,7 +1387,7 @@ export function registerTools(ctx, bridge, options = {}) {
       if (action === 'set') return send('set', { target: stringArg(args, 'target'), value: args?.value == null ? undefined : String(args.value), checked: typeof args?.checked === 'boolean' ? args.checked : undefined, frame })
       if (action === 'select') return send('select', { target: stringArg(args, 'target'), value: args?.value == null ? undefined : String(args.value), label: stringArg(args, 'label'), index: args?.index, frame })
       if (action === 'scroll') return send('scroll', { selector: stringArg(args, 'selector') ?? stringArg(args, 'target'), x: args?.x, y: args?.y, frame })
-      if (action === 'drag') return send('drag', { target: stringArg(args, 'target'), x: args?.x, y: args?.y, toTarget: stringArg(args, 'toTarget'), toX: args?.toX, toY: args?.toY, steps: args?.steps ? undefined : args?.count, holdMs: args?.holdMs, path: Array.isArray(args?.path) ? args.path : undefined, instant: args?.instant === true, frame, forceActive: args?.forceActive === true })
+      if (action === 'drag') return send('drag', { target: stringArg(args, 'target'), x: args?.x, y: args?.y, toTarget: stringArg(args, 'toTarget'), toX: args?.toX, toY: args?.toY, steps: args?.steps ? undefined : args?.count, holdMs: args?.holdMs, path: Array.isArray(args?.path) ? args.path : undefined, instant: args?.instant === true, modifiers: Array.isArray(args?.modifiers) ? args.modifiers : undefined, frame, forceActive: args?.forceActive === true })
       if (action === 'drop') {
         const target = stringArg(args, 'target')
         const files = Array.isArray(args?.files) ? args.files.map((f) => String(f)) : []

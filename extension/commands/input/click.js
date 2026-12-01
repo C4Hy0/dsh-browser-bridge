@@ -1,13 +1,13 @@
 // Browser Bridge worker: commands/input/click.js.
 // Keep the module boundaries in docs/SPEC.md in sync.
-import { absoluteFramePoint, findTextPoint, fingerprintChanged, followMapArea, framePoint, pageFingerprint, pagePoint, pressAt, requireInputVisibility, revealFramePath } from './shared.js'
+import { absoluteFramePoint, assertValidSelector, findTextPoint, fingerprintChanged, followMapArea, framePoint, pageFingerprint, pagePoint, pressAt, requireInputVisibility, revealFramePath } from './shared.js'
 import { requirePage } from '../tabs.js'
-import { clearForced, ensureLayout, evaluate, frameContext, frameOrigin, pageMeta, send } from '../../lib/cdp.js'
+import { clearForced, ensureLayout, evaluate, evaluateInContext, frameContext, frameOrigin, pageMeta, send } from '../../lib/cdp.js'
 import { CLICK_UNCHANGED_HINT } from '../../lib/constants.js'
 import { boxOf } from '../../lib/page.js'
 import { delay, fail, inputSuccess, recentCreatedTab, recentDialog, resolveTarget } from '../../lib/util.js'
 
-export async function clickPage({ target, text, x, y, frame, count, targets, all, button, holdMs, verify, forceActive: forceWanted, tabId: hint }) {
+export async function clickPage({ target, text, x, y, frame, count, targets, all, button, holdMs, modifiers, verify, forceActive: forceWanted, tabId: hint }) {
   const tabId = await requirePage(hint)
   // Only a dialog that opens during this call is part of this reply; an older
   // auto-dismissed dialog must not be echoed as if this click caused it.
@@ -16,6 +16,12 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   // the browser and replayed later, which is worse than an error.
   const { visibility, forced } = await requireInputVisibility(tabId, 'click', forceWanted)
   const layout = await ensureLayout(tabId)
+  // Pointer modifiers are real CDP modifiers, not a key-only concept: a
+  // Shift-drag constrains a shape, Ctrl-click adds to a selection.
+  const modifierMask = (Array.isArray(modifiers) ? modifiers : []).reduce(
+    (all, name) => all | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }[String(name).toLowerCase()] || 0),
+    0,
+  )
   // verify:true is opt-in. The fingerprint is read before the press and again
   // after the existing settle delay; there is no extra wait and no DOM write.
   const wantsVerify = verify === true
@@ -67,7 +73,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
         if (!box) throw fail('TARGET_NOT_FOUND', `no clickable element matches ${pick.selector}`)
         point = { x: box.x, y: box.y }
       }
-      await pressAt(tabId, point, 1, button, holdMs)
+      await pressAt(tabId, point, 1, button, holdMs, modifierMask)
       clicked.push(point)
       await delay(60)
     }
@@ -81,12 +87,12 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     const px = Number(x), py = Number(y)
     const before = await pageMeta(tabId)
     const beforePrint = await snapshotBefore()
-    const taps = await pressAt(tabId, { x: px, y: py }, count, button, holdMs)
+    const taps = await pressAt(tabId, { x: px, y: py }, count, button, holdMs, modifierMask)
     await delay(150)
     let meta = await pageMeta(tabId)
     const followed = await followMapArea(tabId, px, py, before?.url, meta?.url)
     if (followed) meta = (await pageMeta(tabId)) ?? meta
-    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', clickedAt: { x: px, y: py }, clicks: taps, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt), followed }, beforePrint)
+    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', clickedAt: { x: px, y: py }, clicks: taps, modifiers: modifierMask, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt), followed }, beforePrint)
   }
   // Frames: the element lives in a child document, but the pointer is global —
   // resolve the point locally, then offset it by the frame's box in this page.
@@ -115,10 +121,10 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
       }
     }
     const beforePrint = await snapshotBefore()
-    const taps = await pressAt(tabId, { x: px, y: py }, count, button, holdMs)
+    const taps = await pressAt(tabId, { x: px, y: py }, count, button, holdMs, modifierMask)
     await delay(400)
     const meta = await pageMeta(tabId)
-    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', frameId: hit.frameId, clickedAt: { x: px, y: py }, clicks: taps, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
+    return finish({ url: meta?.url ?? '', title: meta?.title ?? '', frameId: hit.frameId, clickedAt: { x: px, y: py }, clicks: taps, modifiers: modifierMask, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
   }
   // Text targeting: the label survives re-renders that invalidate @eN refs, and
   // needs no knowledge of the page's markup.
@@ -134,12 +140,12 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     }
     if (hit.scrolled) await delay(180)
     const beforePrint = await snapshotBefore()
-    const taps = await pressAt(tabId, { x: hit.x, y: hit.y }, count, button, holdMs)
+    const taps = await pressAt(tabId, { x: hit.x, y: hit.y }, count, button, holdMs, modifierMask)
     await delay(400)
     const meta = await pageMeta(tabId)
-    const opened = recentCreatedTab(tabId, openedSince)
+    const opened = recentCreatedTab(tabId, openedSince, hit.element?.href)
     return finish({
-      url: meta?.url ?? '', title: meta?.title ?? '', matchedText: hit.text, matchedCount: hit.matches,
+      url: meta?.url ?? '', title: meta?.title ?? '', matchedText: hit.text, matchedCount: hit.matches, modifiers: modifierMask,
       clickedAt: { x: hit.x, y: hit.y }, clicks: taps, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt),
       ...(opened ? { newTabId: opened.id, newTabUrl: opened.url || undefined, hint: 'the click opened a new tab; it is not tracked. Use bsb_tabs use with newTabId to adopt it.' } : {}),
     }, beforePrint)
@@ -153,14 +159,15 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     const beforePrint = await snapshotBefore()
     const pressed = []
     for (const point of points) {
-      await pressAt(tabId, point, 1, button)
+      await pressAt(tabId, point, 1, button, 0, modifierMask)
       pressed.push(point)
       await delay(50)
     }
     await delay(200)
     const allMeta = await pageMeta(tabId)
-    return finish({ url: allMeta?.url ?? '', title: allMeta?.title ?? '', clicked: pressed, clicks: pressed.length, matchedCount: points.length, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
+    return finish({ url: allMeta?.url ?? '', title: allMeta?.title ?? '', clicked: pressed, clicks: pressed.length, matchedCount: points.length, modifiers: modifierMask, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
   }
+  await assertValidSelector(tabId, selector)
   let box = await evaluate(tabId, `(${boxOf.toString()})(${JSON.stringify(selector)})`)
   if (!box) throw fail('TARGET_NOT_FOUND', `no clickable element matches ${selector}`)
   if (box.rendered === 0) {
@@ -203,12 +210,12 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   const matched = await evaluate(tabId, `(() => { try { return document.querySelectorAll(${JSON.stringify(selector)}).length } catch { return 1 } })()`)
   // Describe the control before the press. A client-side pager re-renders the
   // same node with a new label, so a post-press read names the wrong control.
-  const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined }; } catch { return null } })()`)
+  const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined, href: el.href || (el.getAttribute && el.getAttribute('href')) || undefined }; } catch { return null } })()`)
   const beforeClick = await pageMeta(tabId)
   const beforePrint = await snapshotBefore()
   const beforeTabs = new Set((await chrome.tabs.query({}).catch(() => [])).map((tab) => tab.id).filter(Number.isFinite))
   const openedSince = Date.now()
-  const taps = await pressAt(tabId, { x: box.x, y: box.y }, count, button)
+  const taps = await pressAt(tabId, { x: box.x, y: box.y }, count, button, 0, modifierMask)
   await delay(400)
   let meta = await pageMeta(tabId)
   // A client-side navigation can commit after the 400 ms settle. Wait a little
@@ -222,18 +229,25 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   }
   const followed = await followMapArea(tabId, box.x, box.y, beforeClick?.url, meta?.url)
   if (followed) meta = (await pageMeta(tabId)) ?? meta
-  let opened = recentCreatedTab(tabId, openedSince)
+  let opened = recentCreatedTab(tabId, openedSince, described?.href)
+  let ambiguousNewTab = false
   if (!opened) {
     const afterTabs = await chrome.tabs.query({}).catch(() => [])
     const fresh = (afterTabs || []).filter((tab) => Number.isFinite(tab.id) && !beforeTabs.has(tab.id))
-    const fallback = fresh.find((tab) => tab.openerTabId === tabId) ?? fresh[0]
+    const expected = described?.href
+    // Only a tab this click caused: its opener is this tab, or its URL is the
+    // clicked link. Another session's tab created during the click is not ours.
+    const own = fresh.filter((tab) => tab.openerTabId === tabId || (expected && String(tab.pendingUrl || tab.url || '') === expected))
+    const fallback = own[0]
     if (fallback) opened = { id: fallback.id, at: Date.now(), url: fallback.pendingUrl || fallback.url || '' }
+    else if (fresh.length) ambiguousNewTab = true
   }
   return finish({
     url: meta?.url ?? '', title: meta?.title ?? '', matchedCount: matched, element: described ?? undefined,
     clickedAt: { x: box.x, y: box.y }, clicks: taps, windowRestored: layout.restored,
     dialog: recentDialog(tabId, startedAt), followed,
-    ...(opened ? { newTabId: opened.id, newTabUrl: opened.url || undefined, hint: 'the click opened a new tab; it is not tracked. Use bsb_tabs use with newTabId to adopt it.' } : {}),
+    modifiers: modifierMask,
+    ...(opened ? { newTabId: opened.id, newTabUrl: opened.url || undefined, hint: 'the click opened a new tab; it is not tracked. Use bsb_tabs use with newTabId to adopt it.' } : ambiguousNewTab ? { hint: 'a new tab appeared during the click but its opener and URL do not match the clicked target, so it was not attributed. Check bsb_tabs list.' } : {}),
   }, beforePrint)
 }
 
@@ -250,21 +264,34 @@ export async function hoverPage({ target, text, x, y, frame, forceActive: forceW
   let point = null
   let frameId = null
   let scrolled = false
+  let matchedCount
+  let element
   if (frame) {
     const ctx = await frameContext(tabId, frame)
     const hasPoint = Number.isFinite(Number(x)) && Number.isFinite(Number(y))
     const local = hasPoint ? { x: Number(x), y: Number(y) } : await framePoint(tabId, ctx.contextId, { target, text })
     if (!local) throw fail('TARGET_NOT_FOUND', `nothing matched inside frame ${JSON.stringify(String(frame))}`)
+    const at = await evaluateInContext(tabId, ctx.contextId, `(() => {
+      const el = document.elementFromPoint(${Number(local.x)}, ${Number(local.y)});
+      return el ? { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined } : null;
+    })()`).catch(() => null)
     const origin = await frameOrigin(tabId, ctx.frame.frameId)
     point = { x: origin.x + local.x, y: origin.y + local.y }
     frameId = ctx.frame.frameId
+    matchedCount = at ? 1 : 0
+    element = at ?? undefined
   } else if (text) {
     const hit = await findTextPoint(tabId, text)
     scrolled = hit.scrolled === true
     if (scrolled) await delay(180)
     point = { x: hit.x, y: hit.y }
+    matchedCount = hit.matches
+    element = hit.element
   } else {
-    point = await pagePoint(tabId, target, x, y)
+    const box = await pagePoint(tabId, target, x, y)
+    point = { x: box.x, y: box.y }
+    matchedCount = typeof box.matchedCount === 'number' ? box.matchedCount : undefined
+    element = box.tag ? { tag: box.tag, text: box.text, id: box.id } : undefined
   }
   if (!point) throw fail('BAD_ARGUMENT', 'hover needs a target selector, text, or x/y')
   await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y })
@@ -272,7 +299,12 @@ export async function hoverPage({ target, text, x, y, frame, forceActive: forceW
   const meta = await pageMeta(tabId)
   // A null frameId is not a string, so the host tool's output schema would
   // reject the whole result. Leave the key out when the page document was hit.
-  const result = { url: meta?.url ?? '', title: meta?.title ?? '', at: point, scrolled, dialog: recentDialog(tabId, startedAt), ...inputSuccess(visibility, forced) }
+  const result = {
+    url: meta?.url ?? '', title: meta?.title ?? '', at: point, scrolled, dialog: recentDialog(tabId, startedAt),
+    ...(typeof matchedCount === 'number' ? { matchedCount } : {}),
+    ...(element ? { element } : {}),
+    ...inputSuccess(visibility, forced),
+  }
   if (typeof frameId === 'string' && frameId) result.frameId = frameId
   if (forced) await clearForced(tabId, forced)
   return result
