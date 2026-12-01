@@ -1100,6 +1100,8 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     assert.ok(/KEY_UNCHANGED_HINT/.test(workerSource), 'a key press lost its effect hint')
     assert.ok(/recentTabs/.test(workerSource), 'middle-click tabs are untracked')
     assert.ok(/is cross-origin or out-of-process/.test(workerSource) && /return index < children\.length \? children\[index\] : null/.test(workerSource), 'frame resolution regressed')
+    assert.ok(/String\(error\?\.code\) !== 'FRAME_NOT_FOUND'/.test(workerSource), 'the eval cross-frame probe is missing')
+    assert.ok((workerSource.match(/test\(String\(frame\)\.trim\(\)\)\) throw error/g) || []).length >= 2, 'a numeric frame miss is probed again')
     assert.ok(/READ_ONLY/.test(workerSource), 'the paste read-only guard is missing')
     assert.ok(/scope: 'top-document'/.test(workerSource), 'the console scope note is missing')
     console.log('ok  the 2026-12-01 inbox batch is pinned')

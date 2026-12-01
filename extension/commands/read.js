@@ -217,10 +217,27 @@ export async function evalPage({ expression, awaitPromise, frame, world, tabId: 
   let value
   try {
     if (frame) {
-      const hit = await frameContext(tabId, frame)
-      contextId = hit.contextId
-      extra.frameId = hit.frame.frameId
-      if (hit.frame.url) extra.url = hit.frame.url
+      try {
+        const hit = await frameContext(tabId, frame)
+        contextId = hit.contextId
+        extra.frameId = hit.frame.frameId
+        if (hit.frame.url) extra.url = hit.frame.url
+      } catch (error) {
+        if (String(error?.code) !== 'FRAME_NOT_FOUND') throw error
+        if (/^\d+$/.test(String(frame).trim())) throw error
+        // Page.getFrameTree omits an out-of-process child, so a real
+        // cross-origin frame looks like a typo. Probe the DOM and name it.
+        const want = JSON.stringify(String(frame))
+        const probe = await evaluate(tabId, `(() => {
+          const want = ${want};
+          const hit = [...document.querySelectorAll('iframe')].find((n) => n.name === want || String(n.src || '').includes(want));
+          return hit ? { found: true, url: hit.src || '' } : { found: false };
+        })()`).catch(() => null)
+        if (probe?.found) {
+          throw fail('FRAME_NOT_READABLE', `frame ${want}${probe.url ? ' (' + probe.url + ')' : ''} is cross-origin or out-of-process, so the tab target cannot read it: open ${probe.url || 'the frame URL'} at its own URL, or read the frame element with bsb_eval.`)
+        }
+        throw error
+      }
     } else if (!useMain) {
       contextId = await guardedContext(tabId)
     }

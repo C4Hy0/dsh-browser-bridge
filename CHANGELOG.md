@@ -133,6 +133,7 @@ version is the manifest version.
 - Numeric frame args are exact indexes (an out-of-range index fails
   `FRAME_NOT_FOUND`), and a cross-origin frame fails `FRAME_NOT_READABLE` in
   `bsb_eval` as it already did in `bsb_read`.
+- `bsb_eval` now probes the DOM for a cross-origin frame the frame tree omits and reports `FRAME_NOT_READABLE` like `bsb_read`.
 - Fixes from the 2026-12-01 reporter pass: the console frame path imports its
   resolver, the click style hash covers 1200 nodes, a numeric frame miss skips
   the DOM URL probe, the key effect uses `holdMs`, and the click falls back to a
