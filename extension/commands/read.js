@@ -216,11 +216,10 @@ export async function evalPage({ expression, awaitPromise, frame, world, tabId: 
   let value
   try {
     if (frame) {
-      const hit = resolveFrameArg(await frameList(tabId), frame)
-      if (!hit) throw fail('FRAME_NOT_FOUND', `no frame matches ${JSON.stringify(String(frame))}`)
-      contextId = await guardedContext(tabId, hit.frameId)
-      extra.frameId = hit.frameId
-      if (hit.url) extra.url = hit.url
+      const hit = await frameContext(tabId, frame)
+      contextId = hit.contextId
+      extra.frameId = hit.frame.frameId
+      if (hit.frame.url) extra.url = hit.frame.url
     } else if (!useMain) {
       contextId = await guardedContext(tabId)
     }

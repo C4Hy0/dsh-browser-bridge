@@ -300,7 +300,9 @@ export function resolveFrameArg(frames, arg) {
   const children = frames.filter((f) => f.parentId !== null)
   if (/^\d+$/.test(want)) {
     const index = Number(want)
-    if (index < children.length) return children[index]
+    // A numeric frame arg is the documented index, never a URL substring: "1"
+    // must not match http://127.0.0.1/... on a one-iframe page.
+    return index < children.length ? children[index] : null
   }
   return (
     frames.find((f) => f.frameId === want) ||
@@ -315,11 +317,18 @@ export function resolveFrameArg(frames, arg) {
 export async function frameContext(tabId, frame) {
   const hit = resolveFrameArg(await frameList(tabId), frame)
   if (!hit) throw fail('FRAME_NOT_FOUND', `no frame matches ${JSON.stringify(String(frame))}`)
-  const world = await send(tabId, 'Page.createIsolatedWorld', {
-    frameId: hit.frameId,
-    worldName: `dsh-bridge-${hit.frameId.slice(0, 8)}`,
-  })
-  return { frame: hit, contextId: world.executionContextId }
+  try {
+    const world = await send(tabId, 'Page.createIsolatedWorld', {
+      frameId: hit.frameId,
+      worldName: `dsh-bridge-${hit.frameId.slice(0, 8)}`,
+    })
+    return { frame: hit, contextId: world.executionContextId }
+  } catch (error) {
+    throw fail(
+      'FRAME_NOT_READABLE',
+      `frame ${JSON.stringify(String(hit.url || hit.name || hit.frameId))} is cross-origin or out-of-process, so the tab target cannot read it. Open the frame URL in its own tab or read the frame element with bsb_eval.`,
+    )
+  }
 }
 
 export async function evaluateInContext(tabId, contextId, expression) {

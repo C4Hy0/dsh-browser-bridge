@@ -16,6 +16,7 @@ export const shared = {
   netCaptures: new Map(),
   consoleCaptures: new Map(),
   createdTabs: new Map(),
+  recentTabs: [],
   navOutcomes: new Map(),
   heldForced: new Set(),
   recorder: null,

@@ -2,6 +2,7 @@
 // Keep the module boundaries in docs/SPEC.md in sync.
 import { requirePage } from '../tabs.js'
 import { evaluate, evaluateInContext, frameContext, pageMeta } from '../../lib/cdp.js'
+import { renderedSelectorExpr } from '../../lib/page.js'
 import { delay, fail, recentDialog, resolveTarget } from '../../lib/util.js'
 
 /**
@@ -66,7 +67,12 @@ export async function selectOption({ target, value, label, index, frame, tabId: 
 export async function setControl({ target, value, checked, frame, tabId: hint }) {
   const tabId = await requirePage(hint)
   if (!target) throw fail('BAD_ARGUMENT', 'set needs a target selector')
-  const selector = resolveTarget(target, tabId)
+  const requestedSelector = resolveTarget(target, tabId)
+  const resolved = await evaluate(tabId, renderedSelectorExpr(requestedSelector)).catch(() => null)
+  if (!resolved || resolved.rendered === 0) {
+    throw fail('NOT_VISIBLE', `${requestedSelector} matches ${resolved?.matchedCount ?? 0} node(s) but none has a rendered box; nothing to set`)
+  }
+  const selector = resolved.selector
   const arg = JSON.stringify({
     selector,
     value: value == null ? '' : String(value),
@@ -168,7 +174,8 @@ export async function setControl({ target, value, checked, frame, tabId: hint })
   const checkedReported = requestedChecked !== undefined ? requestedChecked : (checkedAfter ?? checkedBefore)
   const meta = await pageMeta(tabId)
   return {
-    url: meta?.url ?? '', title: meta?.title ?? '', selector, ...result,
+    url: meta?.url ?? '', title: meta?.title ?? '', selector: requestedSelector,
+    matchedCount: resolved.matchedCount, resolvedSelector: selector, ...result,
     ...(checkedReported !== undefined ? { checked: checkedReported } : {}),
     ...(checkedBefore !== undefined ? { checkedBefore } : {}),
     ...(valueBefore !== undefined ? { valueBefore } : {}),

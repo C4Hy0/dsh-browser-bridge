@@ -33,7 +33,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
           // verified no-op is a dispatched press with no effect, and the two
           // fields must not contradict each other.
           verifiedNoOp = true
-          merged = { ...merged, applied: false, dispatched: true, hint: CLICK_UNCHANGED_HINT }
+          merged = { ...merged, applied: false, dispatched: true, effectUnknown: true, hint: CLICK_UNCHANGED_HINT }
         }
       }
     }

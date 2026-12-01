@@ -111,6 +111,28 @@ version is the manifest version.
   `effectUnknown:true` (plus `canvas:true` on a canvas) instead of
   `applied:false` and "nothing scrolled". A scrollable element that does not
   move still reports the failed no-op.
+- `bsb_observe` network `clear` discards the capture and returns `cleared:true`;
+  console capture names its scope and a cross-origin frame fails
+  `FRAME_NOT_READABLE` by name.
+- `bsb_act paste` refuses a read-only target (`READ_ONLY`) instead of claiming
+  `applied:true`.
+- `bsb_act set` resolves the rendered match (like type), reports
+  `matchedCount`/`resolvedSelector`, and no longer silently targets a hidden
+  first copy.
+- Key text whose focused editor changed or closed during the run reports
+  `textVerified:false` instead of a false `EDITOR_LOST_TEXT` (a Sheets tab
+  rename commits this way).
+- A 25-character fully rendered page no longer gets the "empty shell" hint; a
+  4xx navigation hint names the status as terminal instead of advising a retry.
+- Click `verify:true` includes class/style/aria state in its fingerprint and a
+  no-change reply carries `effectUnknown:true` with a read-first hint.
+- A key press reports `pageChanged`/`effectUnknown` with a hint when the page did
+  not change (for example an ignored Enter), instead of a bare `applied:true`.
+- Middle-click tabs are tracked even without an opener, so the click reply names
+  `newTabId`.
+- Numeric frame args are exact indexes (an out-of-range index fails
+  `FRAME_NOT_FOUND`), and a cross-origin frame fails `FRAME_NOT_READABLE` in
+  `bsb_eval` as it already did in `bsb_read`.
 
 ## [1.2.10] - 2026-11-20
 

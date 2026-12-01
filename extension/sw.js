@@ -324,9 +324,16 @@ const ensureAlarm = () => {
 
 try {
   chrome.tabs.onCreated.addListener((tab) => {
-    if (typeof tab?.openerTabId !== 'number' || typeof tab.id !== 'number') return
-    shared.createdTabs.set(tab.openerTabId, { id: tab.id, at: Date.now(), url: tab.pendingUrl || tab.url || '' })
-    while (shared.createdTabs.size > 50) shared.createdTabs.delete(shared.createdTabs.keys().next().value)
+    if (typeof tab?.id !== 'number') return
+    const entry = { id: tab.id, at: Date.now(), url: tab.pendingUrl || tab.url || '', opener: typeof tab.openerTabId === 'number' ? tab.openerTabId : null }
+    // A middle-click tab can have no opener; the recent list still lets the
+    // click reply name it instead of silently dropping it.
+    shared.recentTabs.push(entry)
+    while (shared.recentTabs.length > 20) shared.recentTabs.shift()
+    if (typeof tab.openerTabId === 'number') {
+      shared.createdTabs.set(tab.openerTabId, entry)
+      while (shared.createdTabs.size > 50) shared.createdTabs.delete(shared.createdTabs.keys().next().value)
+    }
   })
 } catch {}
 

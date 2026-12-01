@@ -1089,6 +1089,22 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     console.log('ok  bridge budget, orphan removal, wait cap and open/tabs scheduling are pinned')
   }
 
+  // The 2026-12-01 inbox batch.
+  {
+    assert.ok(/mode === 'clear'/.test(workerSource) && /cleared: true/.test(workerSource), 'network clear is missing')
+    assert.ok(/is terminal: the path does not exist/.test(workerSource), 'the 4xx retry hint is back')
+    assert.ok(/textLen < 8/.test(workerSource), 'the tiny-page hint threshold is back')
+    assert.ok(/renderedSelectorExpr/.test(workerSource) && /resolvedSelector: selector/.test(workerSource), 'set is first-match again')
+    assert.ok(/editor: el \?/.test(workerSource) && /the focused editor changed or closed/.test(workerSource), 'a rename reports lost text again')
+    assert.ok(/styleState/.test(workerSource) && /effectUnknown: true/.test(workerSource), 'click verify lost class/style state')
+    assert.ok(/KEY_UNCHANGED_HINT/.test(workerSource), 'a key press lost its effect hint')
+    assert.ok(/recentTabs/.test(workerSource), 'middle-click tabs are untracked')
+    assert.ok(/is cross-origin or out-of-process/.test(workerSource) && /return index < children\.length \? children\[index\] : null/.test(workerSource), 'frame resolution regressed')
+    assert.ok(/READ_ONLY/.test(workerSource), 'the paste read-only guard is missing')
+    assert.ok(/scope: 'top-document'/.test(workerSource), 'the console scope note is missing')
+    console.log('ok  the 2026-12-01 inbox batch is pinned')
+  }
+
   // Beforeunload force close.
   {
     assert.ok(/shared\.closing\.set\(/.test(workerSource) && /BEFOREUNLOAD/.test(workerSource), 'closeTab no longer forces through a beforeunload dialog')

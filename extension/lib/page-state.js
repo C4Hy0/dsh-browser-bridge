@@ -96,6 +96,9 @@ export function documentHint(state, { requestedUrl, navigationError } = {}) {
     const code = error || (status > 0 ? 'HTTP ' + status + ' response' : 'the navigation did not complete')
     const suffix = error && status > 0 ? ' (HTTP ' + status + ')' : ''
     const asked = requestedUrl && requestedUrl !== documentUrl ? ' for ' + requestedUrl : ''
+    if (status >= 400 && status < 500) {
+      return 'navigation failed' + asked + ': ' + code + suffix + '. The document is a Chrome error page, not the requested page. HTTP ' + status + ' is terminal: the path does not exist or is not permitted, so retrying the same URL will not help. Fix the URL.'
+    }
     return 'navigation failed' + asked + ': ' + code + suffix + '. The document is a Chrome error page, not the requested page; call bsb_open with the URL again to retry.'
   }
   const contentType = String(state.contentType ?? '')
@@ -133,7 +136,7 @@ export function documentHint(state, { requestedUrl, navigationError } = {}) {
   if (state.hasSplash === true) {
     return 'document is a full-page splash or skeleton (' + (Number(state.splashHeight) || 0) + 'px of a ' + (Number(state.viewportHeight) || 0) + 'px viewport, ' + textLen + ' chars of body text). The app has not rendered its content yet; wait for real content or read it again later.'
   }
-  const short = textLen < 160
+  const short = textLen < 8
   if (short && (elementCount >= 200 || (interactive === 0 && (title === '' || elementCount < 60)))) {
     const measured = status > 0 ? ', HTTP ' + status : ''
     return 'document looks like an empty shell or interstitial (title ' + JSON.stringify(title) + ', ' + textLen + ' chars of body text, ' + elementCount + ' elements, ' + interactive + ' interactive' + measured + '). This is not a rendered page.'

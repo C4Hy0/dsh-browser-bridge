@@ -62,9 +62,10 @@ export async function pastePage({ text, target, forceActive: forceWanted, tabId:
     if (forced) await clearForced(tabId, forced)
     return { ...reply, ...inputSuccess(visibility, forced) }
   }
+  let targetSelector = null
   if (target) {
-    const selector = resolveTarget(target, tabId)
-    await requireEditableTarget(tabId, selector, undefined, undefined, 'paste')
+    targetSelector = resolveTarget(target, tabId)
+    await requireEditableTarget(tabId, targetSelector, undefined, undefined, 'paste')
   } else {
     // With no target the insertion goes to the focused element; if the page has
     // no focused element at all, nothing can receive it.
@@ -72,6 +73,19 @@ export async function pastePage({ text, target, forceActive: forceWanted, tabId:
     if (!focused) {
       throw fail('NOT_EDITABLE', 'paste needs a focused element: click the field or cell first, or pass target. Nothing was inserted.')
     }
+  }
+  const readOnlyState = await evaluate(tabId, `(() => {
+    const el = ${targetSelector ? `document.querySelector(${JSON.stringify(targetSelector)})` : 'document.activeElement'};
+    if (!el) return { missing: true };
+    const tag = String(el.tagName || '').toLowerCase();
+    const readOnly = el.readOnly === true
+      || String(el.getAttribute('aria-readonly') || '').toLowerCase() === 'true'
+      || String(el.getAttribute('contenteditable') || '').toLowerCase() === 'false'
+      || Boolean(el.closest && el.closest('.monaco-editor.readOnly, [aria-readonly="true"], [data-readonly="true"]'));
+    return { tag, readOnly };
+  })()`).catch(() => null)
+  if (readOnlyState?.readOnly) {
+    throw fail('READ_ONLY', `the paste target ${targetSelector ? JSON.stringify(targetSelector) : 'focused element'} is read-only${readOnlyState.tag ? ' (' + readOnlyState.tag + ')' : ''}; nothing was pasted.`)
   }
   const points = Array.from(text)
   const truncated = points.length > PASTE_MAX_CHARS

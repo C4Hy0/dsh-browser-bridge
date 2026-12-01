@@ -2,10 +2,10 @@
 // Keep the module boundaries in docs/SPEC.md in sync.
 import { clickPage } from './click.js'
 import { withVelocity } from './drive.js'
-import { requireInputVisibility } from './shared.js'
+import { fingerprintChanged, pageFingerprint, requireInputVisibility } from './shared.js'
 import { requirePage } from '../tabs.js'
 import { clearForced, evaluate, evaluateInContext, evaluateProgram, frameContext, guardedContext, pageMeta, send } from '../../lib/cdp.js'
-import { KEY_TEXT_CAP } from '../../lib/constants.js'
+import { KEY_TEXT_CAP, KEY_UNCHANGED_HINT } from '../../lib/constants.js'
 import { CANVAS_SIGNATURE_EXPR, CAR_MEASURE_EXPR, deepFindExpr, keyTextProbeExpr } from '../../lib/page.js'
 import { KEY_MAP, chordPlan, delay, fail, inputSuccess, keySpec, keyTextPrefix, recentDialog, resolveTarget } from '../../lib/util.js'
 import { shared } from '../../lib/state.js'
@@ -28,6 +28,9 @@ export function keyTextVerification(before, after, prefix, sent) {
   const fields = { textLenBefore: before.textLen, textLenAfter: after.textLen, textSource: before.source || 'editor' }
   if (after.url !== before.url) {
     return { ...fields, textVerified: false, textVerifyNote: 'the page navigated during the run, so the text was delivered before it changed' }
+  }
+  if (before.editor && after.editor !== before.editor) {
+    return { ...fields, textVerified: false, textVerifyNote: 'the focused editor changed or closed during the run, so the text lengths describe different targets; the value may have committed. Re-read the page.' }
   }
   const excerpt = after.excerpt ? JSON.stringify(after.excerpt) : '""'
   const counts = `textLenBefore: ${before.textLen}, textLenAfter: ${after.textLen}, excerpt: ${excerpt}`
@@ -217,6 +220,8 @@ export async function keyPage({ key, keys, text, keyDelayMs, steps, count, holdM
       modifiers: [], ...(frameId ? { frameId } : {}), ...(verification ?? {}), ...inputSuccess(visibility, forced),
     }
   }
+  const wantsKeyEffect = !(Array.isArray(steps) && steps.length) && !measure && !(Number(hold) > 0)
+  const beforePrint = wantsKeyEffect ? await pageFingerprint(tabId).catch(() => null) : null
   const specFor = (raw) => {
     const name = String(raw ?? '').trim()
     const spec = keySpec(name)
@@ -422,9 +427,16 @@ export async function keyPage({ key, keys, text, keyDelayMs, steps, count, holdM
     }
   }
   if (forced) await clearForced(tabId, forced)
+  const afterPrint = wantsKeyEffect ? await pageFingerprint(tabId).catch(() => null) : null
+  const changed = wantsKeyEffect ? fingerprintChanged(beforePrint, afterPrint) : null
+  const effect = changed === true
+    ? { pageChanged: true }
+    : changed === false
+      ? { pageChanged: false, effectUnknown: true, hint: KEY_UNCHANGED_HINT }
+      : {}
   return {
     url: meta?.url ?? '', title: meta?.title ?? '', key: label, times, modifiers: chordMask, steps: stepList.length,
     measure: measurement, until: untilResults.length ? untilResults : undefined, dialog: recentDialog(tabId, startedAt),
-    ...inputSuccess(visibility, forced),
+    ...effect, ...inputSuccess(visibility, forced),
   }
 }

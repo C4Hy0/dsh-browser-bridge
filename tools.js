@@ -1543,7 +1543,7 @@ export function registerTools(ctx, bridge, options = {}) {
       intervalMs: { type: 'number', description: 'timeline: tick spacing, 16-1000 ms.' },
       grid: { type: 'number', description: 'timeline: colour grid cells per axis, 1-8.' },
       raf: { type: 'boolean', description: 'timeline: count frames for fps (default true).' },
-      frame: { type: 'string', description: 'timeline: sample inside this child frame.' },
+      frame: { type: 'string', description: 'timeline/console: sample or observe inside this child frame. A cross-origin frame fails FRAME_NOT_READABLE by name.' },
       browser: browserProperty,
       tabId: tabIdProperty,
     }, ['kind']),    output: {
@@ -1598,7 +1598,7 @@ export function registerTools(ctx, bridge, options = {}) {
           fields: Array.isArray(args?.fields) ? args.fields.map(String) : undefined,
         }, opts)
       }
-      if (kind === 'console') return bridge.send('console', { tabId, action, limit: args?.limit }, opts)
+      if (kind === 'console') return bridge.send('console', { tabId, action, limit: args?.limit, frame: stringArg(args, 'frame') }, opts)
       throw new Error('bsb_observe needs kind: network | console | timeline')
     },
   })

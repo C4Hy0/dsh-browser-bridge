@@ -248,7 +248,14 @@ export async function networkPage({ action, limit, filter, detail, fields, tabId
     await send(tabId, 'Network.disable').catch(() => undefined)
     return { stopped: true, tabId, captured: capture ? capture.order.length : 0 }
   }
-  if (mode !== 'log') throw fail('BAD_ARGUMENT', 'action must be start, log or stop')
+  if (mode === 'clear') {
+    const capture = shared.netCaptures.get(tabId)
+    if (!capture) throw fail('NOT_CAPTURING', 'network capture is not running; call bsb_observe with action "start" first')
+    capture.entries.clear()
+    capture.order.length = 0
+    return { tabId, capturing: true, cleared: true }
+  }
+  if (mode !== 'log') throw fail('BAD_ARGUMENT', 'action must be start, log, clear or stop')
   const capture = shared.netCaptures.get(tabId)
   if (!capture) throw fail('NOT_CAPTURING', 'network capture is not running; call bsb_network with action "start" first')
   const cap = Math.min(Math.max(Number(limit) || 40, 1), 200)
@@ -296,27 +303,39 @@ export async function networkPage({ action, limit, filter, detail, fields, tabId
  * A page whose UI stops updating usually says why on the console; without this
  * the failure is invisible to an agent that can only see the DOM.
  */
-export async function consolePage({ action, limit, tabId: hint }) {
+export async function consolePage({ action, limit, frame, tabId: hint }) {
   const tabId = await requirePage(hint)
   const capture = consoleCapture(tabId)
   const mode = action ?? 'log'
+  // The console capture is the tab's CDP session: same-origin children arrive
+  // through it, a cross-origin iframe is a separate target. Resolve the named
+  // frame first so a cross-origin request is a typed error, not a silent
+  // parent-only capture.
+  let frameInfo
+  if (frame !== undefined && String(frame).trim() !== '') {
+    const hit = await frameContext(tabId, frame)
+    frameInfo = { frameId: hit.frame.frameId, url: hit.frame.url }
+  }
+  const scope = frameInfo
+    ? { frameId: frameInfo.frameId, ...(frameInfo.url ? { frameUrl: frameInfo.url } : {}), scope: 'frame' }
+    : { scope: 'top-document', hint: 'console capture covers the top document and same-origin children; a cross-origin iframe is a separate target. Pass frame:... to name it (a cross-origin frame fails FRAME_NOT_READABLE).' }
   if (mode === 'start') {
     capture.entries = []
     capture.limit = Math.min(Math.max(Number(limit) || 100, 1), 500)
     capture.active = true
     await send(tabId, 'Runtime.enable').catch(() => undefined)
     await send(tabId, 'Log.enable').catch(() => undefined)
-    return { tabId, capturing: true, count: 0 }
+    return { tabId, capturing: true, count: 0, ...scope }
   }
   if (mode === 'clear') {
     capture.entries = []
-    return { tabId, capturing: capture.active, cleared: true }
+    return { tabId, capturing: capture.active, cleared: true, ...scope }
   }
   if (mode === 'stop') {
     capture.active = false
-    return { tabId, stopped: true, captured: capture.entries.length, capturing: false }
+    return { tabId, stopped: true, captured: capture.entries.length, capturing: false, ...scope }
   }
   if (mode !== 'log') throw fail('BAD_ARGUMENT', 'action must be start, log, stop or clear')
   const cap = Math.min(Math.max(Number(limit) || 60, 1), 500)
-  return { tabId, capturing: capture.active, total: capture.entries.length, entries: capture.entries.slice(-cap) }
+  return { tabId, capturing: capture.active, total: capture.entries.length, entries: capture.entries.slice(-cap), ...scope }
 }

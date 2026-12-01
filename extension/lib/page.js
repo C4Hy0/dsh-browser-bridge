@@ -519,12 +519,25 @@ export const PAGE_FINGERPRINT_EXPR = `(() => {
     const c = controls[i];
     formState = (formState * 31 + (c.checked ? 1 : 0) + (c.value ? 1 : 0) + Number(c.selectedIndex ?? 0)) % 1000000007;
   }
+  // Class/style/aria changes are real changes a text-length fingerprint cannot
+  // see: a moved box, a highlighted tab, an opened menu.
+  let styleState = 0;
+  const styled = document.querySelectorAll('body *');
+  for (let i = 0; i < Math.min(styled.length, 400); i += 1) {
+    const node = styled[i];
+    const sig = (typeof node.className === 'string' ? node.className : '')
+      + '|' + String(node.getAttribute('style') || '')
+      + '|' + String(node.getAttribute('aria-selected') || '')
+      + '|' + String(node.getAttribute('aria-expanded') || '');
+    for (let j = 0; j < sig.length; j += 1) styleState = (styleState * 31 + sig.charCodeAt(j)) % 1000000007;
+  }
   return {
     url: location.href,
     title: document.title,
     elementCount: document.getElementsByTagName('*').length,
     textLen: body ? String(typeof body.innerText === 'string' ? body.innerText : body.textContent || '').length : 0,
     formState,
+    styleState,
     active: part(active),
   };
 })()`
@@ -767,6 +780,7 @@ export const keyTextProbeExpr = (prefix) => `(() => {
   return {
     applies: editorApplies || mirror !== null,
     source: mirror !== null ? 'document-mirror' : (plain ? 'value' : 'editor'),
+    editor: el ? (String(el.tagName || '').toLowerCase() + '|' + String(el.id || '')) : '',
     tag,
     url: location.href,
     textLen: measured.length,

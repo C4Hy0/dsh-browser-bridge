@@ -6,8 +6,13 @@ import { shared } from './state.js'
 /** The tab a click opened, if it opened one after `since`. */
 export function recentCreatedTab(tabId, since) {
   const hit = shared.createdTabs.get(tabId)
-  if (!hit || hit.at < since) return null
-  return hit
+  if (hit && hit.at >= since) return hit
+  // Middle-click tabs can lack an opener. The recent list keeps them, including
+  // the no-opener case, so the click reply can still name the new tab.
+  const recent = (shared.recentTabs || [])
+    .filter((tab) => tab.at >= since && (tab.opener === tabId || tab.opener === null))
+    .sort((a, b) => b.at - a.at)
+  return recent[0] ?? null
 }
 
 export const recentDialog = (tabId, since = 0) => {
