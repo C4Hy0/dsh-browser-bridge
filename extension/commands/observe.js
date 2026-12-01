@@ -1,7 +1,7 @@
 // Browser Bridge worker: commands/observe.js.
 // Keep the module boundaries in docs/SPEC.md in sync.
 import { requirePage } from './tabs.js'
-import { evaluateProgram, frameList, guardedContext, pageMeta, rawSend, resolveFrameArg, send } from '../lib/cdp.js'
+import { evaluateProgram, frameContext, frameList, guardedContext, pageMeta, rawSend, resolveFrameArg, send } from '../lib/cdp.js'
 import { NET_BODY_CHARS, NET_HEADER_CHARS, NET_HEADER_MAX } from '../lib/constants.js'
 import { shared } from '../lib/state.js'
 import { fail } from '../lib/util.js'

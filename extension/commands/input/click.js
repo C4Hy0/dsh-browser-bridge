@@ -206,6 +206,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined }; } catch { return null } })()`)
   const beforeClick = await pageMeta(tabId)
   const beforePrint = await snapshotBefore()
+  const beforeTabs = new Set((await chrome.tabs.query({}).catch(() => [])).map((tab) => tab.id).filter(Number.isFinite))
   const openedSince = Date.now()
   const taps = await pressAt(tabId, { x: box.x, y: box.y }, count, button)
   await delay(400)
@@ -221,7 +222,13 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   }
   const followed = await followMapArea(tabId, box.x, box.y, beforeClick?.url, meta?.url)
   if (followed) meta = (await pageMeta(tabId)) ?? meta
-  const opened = recentCreatedTab(tabId, openedSince)
+  let opened = recentCreatedTab(tabId, openedSince)
+  if (!opened) {
+    const afterTabs = await chrome.tabs.query({}).catch(() => [])
+    const fresh = (afterTabs || []).filter((tab) => Number.isFinite(tab.id) && !beforeTabs.has(tab.id))
+    const fallback = fresh.find((tab) => tab.openerTabId === tabId) ?? fresh[0]
+    if (fallback) opened = { id: fallback.id, at: Date.now(), url: fallback.pendingUrl || fallback.url || '' }
+  }
   return finish({
     url: meta?.url ?? '', title: meta?.title ?? '', matchedCount: matched, element: described ?? undefined,
     clickedAt: { x: box.x, y: box.y }, clicks: taps, windowRestored: layout.restored,

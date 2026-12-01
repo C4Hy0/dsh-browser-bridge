@@ -63,6 +63,7 @@ export async function readPage({ maxChars, maxElements, probe, frame, normalize,
       frameHit = resolved.frame
       contextId = resolved.contextId
     } catch (error) {
+      if (/^\d+$/.test(String(frame).trim())) throw error
       // Page.getFrameTree omits out-of-process frames, so a real cross-origin
       // frame looks exactly like a typo. Ask the DOM what the frame is: if an
       // iframe with that id, name or src exists, it is a readable-looking frame

@@ -523,7 +523,7 @@ export const PAGE_FINGERPRINT_EXPR = `(() => {
   // see: a moved box, a highlighted tab, an opened menu.
   let styleState = 0;
   const styled = document.querySelectorAll('body *');
-  for (let i = 0; i < Math.min(styled.length, 400); i += 1) {
+  for (let i = 0; i < Math.min(styled.length, 1200); i += 1) {
     const node = styled[i];
     const sig = (typeof node.className === 'string' ? node.className : '')
       + '|' + String(node.getAttribute('style') || '')

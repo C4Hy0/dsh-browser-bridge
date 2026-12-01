@@ -220,7 +220,7 @@ export async function keyPage({ key, keys, text, keyDelayMs, steps, count, holdM
       modifiers: [], ...(frameId ? { frameId } : {}), ...(verification ?? {}), ...inputSuccess(visibility, forced),
     }
   }
-  const wantsKeyEffect = !(Array.isArray(steps) && steps.length) && !measure && !(Number(hold) > 0)
+  const wantsKeyEffect = !(Array.isArray(steps) && steps.length) && !measure && !(Number(holdMs) > 0)
   const beforePrint = wantsKeyEffect ? await pageFingerprint(tabId).catch(() => null) : null
   const specFor = (raw) => {
     const name = String(raw ?? '').trim()
