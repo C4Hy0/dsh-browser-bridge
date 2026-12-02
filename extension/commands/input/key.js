@@ -426,8 +426,10 @@ export async function keyPage({ key, keys, text, keyDelayMs, steps, count, holdM
       measurement = { error: String(error?.message || error) }
     }
   }
-  if (forced) await clearForced(tabId, forced)
+  // Keep the forced lifecycle until the re-sample finishes: a hidden tab
+  // throttles timers, so an async panel update would never land in the window.
   const changed = wantsKeyEffect ? await fingerprintSettled(tabId, beforePrint) : null
+  if (forced) await clearForced(tabId, forced)
   const effect = changed === true
     ? { pageChanged: true }
     : changed === false

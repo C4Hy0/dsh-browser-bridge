@@ -305,3 +305,5 @@ the friction ledger used to maintain it.
   unchanged.
 - `type submit:true` on an inline editor that commits by closing reports
   `committed:true` and drops the re-press-Enter hint.
+- A key effect keeps the `forceActive` hold until the re-sample finishes, so a
+  throttled background tab still reports the update it made.
