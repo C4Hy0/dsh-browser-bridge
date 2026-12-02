@@ -1108,6 +1108,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
   // read as a failed submit.
   {
     assert.ok(/held:true · lifecycle forced active/.test(toolsSource), 'a held capture reads as a plain hidden tab again')
+    assert.ok(/if \(last\?\.held === true\) record\.held = true/.test(toolsSource), 'the capture tool drops held again')
     assert.ok(/isSelect \? \(selected \? selected\.text : ''\)/.test(workerSource), 'a select reads as all its option labels again')
     assert.ok(/selectedIndex !== undefined/.test(toolsSource), 'the read element line lost the select value')
     assert.ok(/name: name\.slice\(0, 80\)/.test(workerSource) && /resolvedSelector: selector/.test(workerSource), 'a click lost the accessible name or the resolved selector')

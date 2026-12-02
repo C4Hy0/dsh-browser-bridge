@@ -967,6 +967,12 @@ export function registerTools(ctx, bridge, options = {}) {
       if (typeof last?.scale === 'number') record.scale = last.scale
       if (typeof last?.hidden === 'boolean') record.hidden = last.hidden
       if (typeof last?.visibility === 'string') record.visibility = last.visibility
+      // The renderer distinguishes a held tab from a plain hidden one, and the
+      // selector match is part of the identity; dropping them here made the
+      // capture reply contradict the worker result.
+      if (last?.held === true) record.held = true
+      if (typeof last?.matchedCount === 'number') record.matchedCount = last.matchedCount
+      if (typeof last?.resolvedSelector === 'string') record.resolvedSelector = last.resolvedSelector
       return record
     },
   })
