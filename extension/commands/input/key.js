@@ -2,7 +2,7 @@
 // Keep the module boundaries in docs/SPEC.md in sync.
 import { clickPage } from './click.js'
 import { withVelocity } from './drive.js'
-import { fingerprintChanged, pageFingerprint, requireInputVisibility } from './shared.js'
+import { fingerprintSettled, pageFingerprint, requireInputVisibility } from './shared.js'
 import { requirePage } from '../tabs.js'
 import { clearForced, evaluate, evaluateInContext, evaluateProgram, frameContext, guardedContext, pageMeta, send } from '../../lib/cdp.js'
 import { KEY_TEXT_CAP, KEY_UNCHANGED_HINT } from '../../lib/constants.js'
@@ -427,8 +427,7 @@ export async function keyPage({ key, keys, text, keyDelayMs, steps, count, holdM
     }
   }
   if (forced) await clearForced(tabId, forced)
-  const afterPrint = wantsKeyEffect ? await pageFingerprint(tabId).catch(() => null) : null
-  const changed = wantsKeyEffect ? fingerprintChanged(beforePrint, afterPrint) : null
+  const changed = wantsKeyEffect ? await fingerprintSettled(tabId, beforePrint) : null
   const effect = changed === true
     ? { pageChanged: true }
     : changed === false

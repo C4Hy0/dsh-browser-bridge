@@ -293,3 +293,15 @@ Plugin 1.1.273, extension 1.0.263.
 Initial public tag. Ten `bsb_*` tools over the DevTools Protocol, popup pairing,
 a read-only isolated eval world with a `world: "main"` opt-in, `forceActive`, and
 the friction ledger used to maintain it.
+- `bsb_capture` under a `forceActive` hold reports `held:true` and says the
+  lifecycle is forced instead of printing the bare hidden note.
+- `bsb_read` names a native select by its selected option and carries `value`
+  and `selectedIndex`, so the closed dropdown is readable without an eval.
+- A click reply carries `element.name` (the accessible name) and
+  `resolvedSelector`; a text click that matched several nodes names the chosen
+  one.
+- A verified click and a key effect re-sample the fingerprint for about a
+  second, so an update that lands just after the action is not reported as
+  unchanged.
+- `type submit:true` on an inline editor that commits by closing reports
+  `committed:true` and drops the re-press-Enter hint.

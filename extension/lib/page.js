@@ -154,12 +154,33 @@ export function snapshotPage(maxChars, maxElements, normalize) {
     const rect = el.getBoundingClientRect()
     const style = getComputedStyle(el)
     if (rect.width <= 0 || rect.height <= 0 || style.visibility === 'hidden' || style.display === 'none') continue
-    const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder') || (el.innerText || '').trim() || el.value || ''
+    // A select's innerText is the option list, not what the closed control
+    // shows. Name it by the selected option and keep value/selectedIndex next
+    // to it, so a caller can verify a dropdown without an extra eval.
+    const isSelect = el.tagName === 'SELECT'
+    const selected = isSelect && el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null
+    const accessible = (() => {
+      const aria = el.getAttribute('aria-label')
+      if (aria) return aria
+      const labelled = el.getAttribute('aria-labelledby')
+      if (labelled) {
+        const text = labelled.split(/\s+/).map((id) => {
+          const node = document.getElementById(id)
+          return node ? (node.innerText || node.textContent || '') : ''
+        }).join(' ')
+        if (text.trim()) return text
+      }
+      return el.getAttribute('title') || (el.tagName === 'IMG' ? el.alt : '') || el.getAttribute('placeholder') || ''
+    })()
+    const label = accessible
+      || (isSelect ? (selected ? selected.text : '') : (el.innerText || '').trim())
+      || el.value || ''
     elements.push({
       ref: '@e' + (elements.length + 1),
       selector: cssPath(el),
       role: el.getAttribute('role') || el.tagName.toLowerCase(),
       name: String(label).replace(/\s+/g, ' ').slice(0, 80),
+      ...(isSelect ? { value: String(el.value ?? '').slice(0, 80), selectedIndex: el.selectedIndex } : {}),
       ...(label ? {} : { unnamed: true }),
       // Anything inside an open shadow root cannot be reached by a plain
       // document.querySelector in page-space tools, so say where it lives.
@@ -255,10 +276,31 @@ export function boxOf(selector) {
   } catch {}
   const moved = px !== Math.round(window.scrollX) || py !== Math.round(window.scrollY)
     || pick.r.top !== rect.top || pick.r.left !== rect.left
+  // Icon-only controls have no innerText. Their accessible name is the only
+  // identity the caller can verify against the read that named the ref.
+  const nameOf = (el) => {
+    const norm = (value) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim()
+    const aria = el.getAttribute && el.getAttribute('aria-label')
+    if (aria) return norm(aria)
+    const labelled = el.getAttribute && el.getAttribute('aria-labelledby')
+    if (labelled) {
+      const text = labelled.split(/\s+/).map((id) => {
+        const node = document.getElementById(id)
+        return node ? norm(node.innerText || node.textContent) : ''
+      }).join(' ')
+      if (text) return norm(text)
+    }
+    const title = el.getAttribute && el.getAttribute('title')
+    if (title) return norm(title)
+    if (el.tagName === 'IMG' && el.alt) return norm(el.alt)
+    return ''
+  }
+  const name = nameOf(pick.el)
   return {
     x, y, offscreen, hit, matchedCount: matches.length, rendered: rendered.length, scrolled: moved,
     tag: pick.el.tagName.toLowerCase(),
-    text: (pick.el.innerText || pick.el.value || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    name: name.slice(0, 80) || undefined,
+    text: (pick.el.innerText || name || pick.el.value || '').replace(/\s+/g, ' ').trim().slice(0, 80),
     id: pick.el.id || undefined,
     href: pick.el.href || undefined,
   }
@@ -298,6 +340,22 @@ export function textPoint(wantedRaw) {
     if (title) return norm(title)
     if (el.tagName === 'IMG' && el.alt) return norm(el.alt)
     return ''
+  }
+  const pathOf = (el) => {
+    if (el.id) return '#' + CSS.escape(el.id)
+    const parts = []
+    let current = el
+    while (current && current.nodeType === 1 && parts.length < 6) {
+      let part = current.tagName.toLowerCase()
+      const parent = current.parentElement
+      if (parent) {
+        const same = Array.prototype.filter.call(parent.children, (child) => child.tagName === current.tagName)
+        if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(current) + 1) + ')'
+      }
+      parts.unshift(part)
+      current = parent
+    }
+    return parts.join(' > ')
   }
   const visible = (r) => r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
   const nodes = collect(document, [])
@@ -360,7 +418,14 @@ export function textPoint(wantedRaw) {
     scrolled,
     matches: out.length,
     tag: best.el.tagName.toLowerCase(),
-    element: { tag: best.el.tagName.toLowerCase(), text: (best.text || best.label || '').slice(0, 80), id: best.el.id || undefined, href: best.el.href || undefined },
+    element: {
+      tag: best.el.tagName.toLowerCase(),
+      text: (best.text || best.label || '').slice(0, 80),
+      name: best.label.slice(0, 80) || undefined,
+      selector: pathOf(best.el),
+      id: best.el.id || undefined,
+      href: best.el.href || undefined,
+    },
     hit,
     matchedBy: best.byLabel ? 'label' : (best.byText ? 'text' : 'value'),
     ...(viaAncestor ? { viaAncestor: true } : {}),

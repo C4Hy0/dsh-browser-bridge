@@ -95,6 +95,25 @@ export const fingerprintChanged = (before, after) => {
 }
 
 /**
+ * Wait briefly for a change that lands after the action returns.
+ *
+ * A client-side panel can update several hundred ms after the press, so one
+ * sample right after the settle delay reported real clicks and keys as no-ops
+ * (Photopea's layer list). Re-sample before claiming nothing changed; a real
+ * no-op still costs only the bounded extra samples, and the caller asked for the
+ * check.
+ */
+export async function fingerprintSettled(tabId, beforePrint, { attempts = 4, delayMs = 250 } = {}) {
+  if (!beforePrint) return null
+  let changed = fingerprintChanged(beforePrint, await pageFingerprint(tabId))
+  for (let attempt = 0; changed === false && attempt < attempts; attempt += 1) {
+    await delay(delayMs)
+    changed = fingerprintChanged(beforePrint, await pageFingerprint(tabId))
+  }
+  return changed
+}
+
+/**
  * Clear a focused field and type into it using real key events only.
  *
  * Earlier revisions cleared the value with `el.value = ''` and pasted the text with

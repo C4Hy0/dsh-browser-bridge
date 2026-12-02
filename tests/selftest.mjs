@@ -1102,6 +1102,21 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     console.log('ok  the 2026-12-01 second inbox batch is pinned')
   }
 
+  // The 2026-12-02 Photopea batch: a held capture must say so, a select must
+  // show its selected option, a click must name the pressed node, an effect
+  // check must outlast an async update, and an inline-editor commit must not
+  // read as a failed submit.
+  {
+    assert.ok(/held:true · lifecycle forced active/.test(toolsSource), 'a held capture reads as a plain hidden tab again')
+    assert.ok(/isSelect \? \(selected \? selected\.text : ''\)/.test(workerSource), 'a select reads as all its option labels again')
+    assert.ok(/selectedIndex !== undefined/.test(toolsSource), 'the read element line lost the select value')
+    assert.ok(/name: name\.slice\(0, 80\)/.test(workerSource) && /resolvedSelector: selector/.test(workerSource), 'a click lost the accessible name or the resolved selector')
+    assert.ok(/element: hit\.element/.test(workerSource), 'a text click lost the chosen element')
+    assert.ok(/export async function fingerprintSettled/.test(workerSource) && (workerSource.match(/fingerprintSettled\(tabId, beforePrint\)/g) || []).length >= 2, 'effect checks are single-sample again')
+    assert.ok(/const committed = submitted/.test(workerSource) && (workerSource.match(/committed \? \{ committed: true \}/g) || []).length >= 2, 'an inline-editor commit reports a failed submit again')
+    console.log('ok  the 2026-12-02 Photopea batch is pinned')
+  }
+
   // The 2026-12-01 inbox batch.
   {
     assert.ok(/mode === 'clear'/.test(workerSource) && /cleared: true/.test(workerSource), 'network clear is missing')

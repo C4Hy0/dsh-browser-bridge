@@ -44,11 +44,15 @@ export async function typePage({ target, text, submit, frame, forceActive: force
       ? Boolean(frameMeta && (frameMeta.url !== beforeSubmit.url || frameMeta.title !== beforeSubmit.title))
       : undefined
     const activeElementAfter = submit === true ? await readActiveElement(tabId, contextId) : undefined
+    const editorAfter = submit === true ? await evaluateInContext(tabId, contextId, renderedSelectorExpr(selector)).catch(() => null) : null
+    const committed = submit === true && activeElementAfter
+      ? (activeElementAfter.tag === 'body' || activeElementAfter.tag === 'html') && (!editorAfter || editorAfter.rendered === 0)
+      : false
     return finish({
       url: frameMeta?.url ?? '', title: frameMeta?.title ?? '', frameId: hit.frameId,
       selector: requestedSelector, matchedCount: resolved.matchedCount, resolvedSelector: selector, box: resolved.box,
       typed: frameTyped.value ?? undefined, valueAfter: frameTyped.value ?? undefined, valueForced: frameTyped.forced,
-      mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted: true, submitChanged, activeElementAfter: activeElementAfter ?? undefined } : {}),
+      mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted: true, submitChanged, ...(committed ? { committed: true } : {}), activeElementAfter: activeElementAfter ?? undefined } : {}),
     })
   }
   const resolved = await evaluate(tabId, renderedSelectorExpr(requestedSelector)).catch(() => null)
@@ -86,14 +90,22 @@ export async function typePage({ target, text, submit, frame, forceActive: force
   const submitChanged = submitted && beforeSubmit
     ? Boolean(meta && (meta.url !== beforeSubmit.url || meta.title !== beforeSubmit.title))
     : undefined
-  const submitHint = submitted && submitChanged === false
+  const activeElementAfter = submit === true ? await readActiveElement(tabId) : undefined
+  // An inline editor commits by closing itself; the URL and title never change,
+  // so submitChanged:false is not a failure there. When the editor is gone and
+  // focus left it, report the commit instead of advising another Enter, which
+  // would reopen the editor.
+  const editorAfter = submitted ? await evaluate(tabId, renderedSelectorExpr(selector)).catch(() => null) : null
+  const committed = submitted && activeElementAfter
+    ? (activeElementAfter.tag === 'body' || activeElementAfter.tag === 'html') && (!editorAfter || editorAfter.rendered === 0)
+    : false
+  const submitHint = submitted && submitChanged === false && !committed
     ? 'the Enter key was sent but the URL and title did not change; if this control needs a click to submit, press its submit button or use bsb_act key Enter'
     : undefined
-  const activeElementAfter = submit === true ? await readActiveElement(tabId) : undefined
   return finish({
     url: meta?.url ?? '', title: meta?.title ?? '',
     selector: requestedSelector, matchedCount: resolved.matchedCount, resolvedSelector: selector, box: resolved.box,
     typed: landed.value ?? undefined, valueAfter: landed.value ?? undefined, valueForced: landed.forced,
-    mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted, submitChanged, ...(submitHint ? { hint: submitHint } : {}), activeElementAfter: activeElementAfter ?? undefined } : {}),
+    mode, activeElement: activeElement ?? undefined, ...(submit === true ? { submitted, submitChanged, ...(committed ? { committed: true } : {}), ...(submitHint ? { hint: submitHint } : {}), activeElementAfter: activeElementAfter ?? undefined } : {}),
   })
 }

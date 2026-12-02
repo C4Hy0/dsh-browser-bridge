@@ -37,7 +37,9 @@ http(s) URL and reports `autoNewTab` instead of failing.
    background). `bsb_open` only for a URL you must load.
 2. **Look before touching.** `bsb_read` text gives the visible text, viewport,
    and interactive elements with `@eN` refs. Use `@eN` for clicks/typing; prefer
-   it over guessing coordinates. `bsb_read rows` is the scraper: give it a
+   it over guessing coordinates. A native `select` is named by its selected
+   option with `value` and `selectedIndex` on the element line, so a dropdown's
+   current state needs no extra eval. `bsb_read rows` is the scraper: give it a
    selector and get text/link/image/state/box per match. Use `html` for one
    element; avoid regex over raw HTML.
 3. **Act.** `bsb_act` does one action: `click` (`target`/`@eN`/`text`/`x,y`;
@@ -61,6 +63,11 @@ http(s) URL and reports `autoNewTab` instead of failing.
    during the click is never named. An invalid selector such as `#6` fails
    `INVALID_SELECTOR` with a syntax hint; an id that starts with a digit is
    escaped as `#\36`.
+
+   A successful click names the pressed node: `element.name` is the accessible
+   name (`aria-label`, `title`, `alt`) and `resolvedSelector` is the path that was
+   pressed. That is how an icon-only control with empty text and a text click
+   that matched several nodes stay verifiable without another read.
 4. **Wait properly.** After a click that loads or animates, use `bsb_wait_for`
    (`selector`, `text`, `url`, `expression`, `network`), never `sleep`. For
    timed UIs, `firstSelector` presses then waits; `clickSelector` presses the
@@ -74,9 +81,12 @@ http(s) URL and reports `autoNewTab` instead of failing.
    `effectUnknown:true` with a `hint` that the press may not have landed. The
    fingerprint covers class/style/aria state, so a moved box or a highlighted
    tab counts as a change; an async or canvas change can still be invisible, so
-   read the page before pressing again. A simple `key` press reports the same
-   `pageChanged`/`effectUnknown` pair and hint when the page did not change (an
-   ignored Enter, for example). When `click {text:"..."}` finds no hittable
+   read the page before pressing again. An unchanged first sample is re-checked
+   for about a second before the reply says nothing changed, so a panel update
+   that lands just after the press still counts and `applied:false` means the
+   page stayed unchanged through that window. A simple `key` press reports the
+   same `pageChanged`/`effectUnknown` pair and hint when the page did not change
+   (an ignored Enter, for example). When `click {text:"..."}` finds no hittable
    node it fails `TEXT_NOT_CLICKABLE` with a `reason` and up to five
    `candidates:[{selector, tag, box, visible, pointerEvents, ariaHidden}]`, which
    is how a string returned by `bsb_read` but painted by a zero-size,
@@ -236,8 +246,10 @@ tracked tab, so one agent's open never retargets another agent's reads.
 - A hidden, background or minimized tab still captures: shots render
   off-screen through `captureBeyondViewport` without activating the tab or
   raising the window. The reply carries `hidden` and `visibility`, so read
-  those before trusting a frame as what the user sees. Only a genuinely 0×0
-  layout viewport fails with `TAB_NOT_VISIBLE`.
+  those before trusting a frame as what the user sees. Under an active
+  `forceActive` hold the reply carries `held:true` and says the lifecycle is
+  forced active: the tab is not on screen, but the frame is current. Only a
+  genuinely 0×0 layout viewport fails with `TAB_NOT_VISIBLE`.
 - `frames`+`intervalMs` gives a burst; `fullPage` the scrollable page;
   `native:true` the element's image bytes.
 - `kind:"sheet"` tiles every match of a selector into one labelled contact
@@ -304,12 +316,14 @@ tracked tab, so one agent's open never retargets another agent's reads.
 ## Forms, files, dialogs
 
 - `type` targets an input and verifies the value landed; `submit:true` presses
-  Enter. `set` handles sliders/checkboxes and framework-bound inputs and
-  reports the value that was there before the write as `valueBefore`/
-  `checkedBefore` (never the value it just wrote); it resolves the rendered
-  match and reports `matchedCount`/`resolvedSelector`, so a hidden first
-  duplicate is not the silent target. `select` chooses an option; `drop`
-  handles drag-drop zones. JS dialogs during a read are auto-dismissed and
+  Enter. An inline editor that commits by closing reports `committed:true` and
+  drops the re-press advice; `submitChanged` only tracks a URL/title change, so
+  it is not evidence that the submit failed. `set` handles sliders/checkboxes
+  and framework-bound inputs and reports the value that was there before the
+  write as `valueBefore`/`checkedBefore` (never the value it just wrote); it
+  resolves the rendered match and reports `matchedCount`/`resolvedSelector`, so
+  a hidden first duplicate is not the silent target. `select` chooses an option;
+  `drop` handles drag-drop zones. JS dialogs during a read are auto-dismissed and
   reported.
 - `upload` takes local file paths. Pass `target` when the file input itself is
   in the top document, or `frame` plus `target` when it is in a frame the tab
@@ -448,6 +462,11 @@ tracked tab, so one agent's open never retargets another agent's reads.
 | `textVerified:false` on a key text run | the focused element was not a measurable editor (a canvas game, an iframe target). The note says why; confirm the result with `bsb_read` or `bsb_capture` |
 | `INVALID_SELECTOR` on `#6` | the selector is not valid CSS, not a hidden node; an id that starts with a digit is escaped as `#\36`. Re-read the escaped selector from `bsb_read` |
 | `set` reports `valueBefore` equal to the value it wrote | old build; the current one reports the pre-write state in `valueBefore`/`checkedBefore`. Check the extension build |
+| Capture under a hold says `visibility: hidden` and no `held` | old build; the current capture reply carries `held:true` and says the lifecycle is forced active over an off-screen tab |
+| A select reads as all its option labels | old build; the read names the selected option and carries `value`/`selectedIndex`. Re-read the page |
+| An icon-only click shows `element.text` empty | old build; the current reply carries `element.name` (accessible name) and `resolvedSelector`. Re-read the control if the name is still empty |
+| `verify:true` says unchanged but the page did change | old build; the effect check re-samples for about a second before reporting no change. Re-run the action, then read the page |
+| Type submit says `submitChanged:false` after an inline rename closed | old build; the current reply reports `committed:true` when the editor closed and focus left it, without the Enter-retry hint |
 | Hover hit an ambiguous text | read `matchedCount` and `element` in the reply; hover a narrower selector or the element the read names |
 | `newTabId` names a tab the click did not open | the current build names only a tab the click caused (its opener, or a middle-click tab whose URL is the clicked link). A concurrent tab is ignored, or a hint says it was not attributed |
 | Grid cell math is off by the device pixel ratio | use `scale`, `elementWidth`/`elementHeight` and `cellWidth`/`cellHeight` from the reply, not `width`/`height` (the bitmap) |

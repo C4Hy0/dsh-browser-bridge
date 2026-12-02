@@ -1,6 +1,6 @@
 // Browser Bridge worker: commands/input/click.js.
 // Keep the module boundaries in docs/SPEC.md in sync.
-import { absoluteFramePoint, assertValidSelector, findTextPoint, fingerprintChanged, followMapArea, framePoint, pageFingerprint, pagePoint, pressAt, requireInputVisibility, revealFramePath } from './shared.js'
+import { absoluteFramePoint, assertValidSelector, findTextPoint, fingerprintSettled, followMapArea, framePoint, pageFingerprint, pagePoint, pressAt, requireInputVisibility, revealFramePath } from './shared.js'
 import { requirePage } from '../tabs.js'
 import { clearForced, ensureLayout, evaluate, evaluateInContext, frameContext, frameOrigin, pageMeta, send } from '../../lib/cdp.js'
 import { CLICK_UNCHANGED_HINT } from '../../lib/constants.js'
@@ -30,8 +30,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     let merged = reply
     let verifiedNoOp = false
     if (wantsVerify) {
-      const afterPrint = await pageFingerprint(tabId)
-      const changed = fingerprintChanged(beforePrint, afterPrint)
+      const changed = await fingerprintSettled(tabId, beforePrint)
       if (changed !== null) {
         merged = { ...reply, pageChanged: changed }
         if (!changed) {
@@ -145,7 +144,8 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     const meta = await pageMeta(tabId)
     const opened = recentCreatedTab(tabId, openedSince, hit.element?.href)
     return finish({
-      url: meta?.url ?? '', title: meta?.title ?? '', matchedText: hit.text, matchedCount: hit.matches, modifiers: modifierMask,
+      url: meta?.url ?? '', title: meta?.title ?? '', matchedText: hit.text, matchedCount: hit.matches,
+      element: hit.element, resolvedSelector: hit.element?.selector, modifiers: modifierMask,
       clickedAt: { x: hit.x, y: hit.y }, clicks: taps, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt),
       ...(opened ? { newTabId: opened.id, newTabUrl: opened.url || undefined, hint: 'the click opened a new tab; it is not tracked. Use bsb_tabs use with newTabId to adopt it.' } : {}),
     }, beforePrint)
@@ -165,7 +165,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     }
     await delay(200)
     const allMeta = await pageMeta(tabId)
-    return finish({ url: allMeta?.url ?? '', title: allMeta?.title ?? '', clicked: pressed, clicks: pressed.length, matchedCount: points.length, modifiers: modifierMask, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
+    return finish({ url: allMeta?.url ?? '', title: allMeta?.title ?? '', clicked: pressed, clicks: pressed.length, matchedCount: points.length, resolvedSelector: selector, modifiers: modifierMask, windowRestored: layout.restored, dialog: recentDialog(tabId, startedAt) }, beforePrint)
   }
   await assertValidSelector(tabId, selector)
   let box = await evaluate(tabId, `(${boxOf.toString()})(${JSON.stringify(selector)})`)
@@ -208,9 +208,13 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
   // Ambiguity is a real trap on dense pages (a bare "button" hits the wrong one);
   // surface how many elements the selector matched so the caller can narrow it.
   const matched = await evaluate(tabId, `(() => { try { return document.querySelectorAll(${JSON.stringify(selector)}).length } catch { return 1 } })()`)
-  // Describe the control before the press. A client-side pager re-renders the
-  // same node with a new label, so a post-press read names the wrong control.
-  const described = await evaluate(tabId, `(() => { try { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; return { tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 40), id: el.id || undefined, name: el.getAttribute?.('name') || undefined, href: el.href || (el.getAttribute && el.getAttribute('href')) || undefined }; } catch { return null } })()`)
+  // Describe the rendered match the press uses, not the first DOM match: a
+  // responsive control often has a hidden duplicate first, and an icon-only
+  // control has no innerText at all. The accessible name is the identity the
+  // read reported for its ref.
+  const described = box
+    ? { tag: box.tag, text: box.text, name: box.name, id: box.id, href: box.href }
+    : null
   const beforeClick = await pageMeta(tabId)
   const beforePrint = await snapshotBefore()
   const beforeTabs = new Set((await chrome.tabs.query({}).catch(() => [])).map((tab) => tab.id).filter(Number.isFinite))
@@ -243,7 +247,7 @@ export async function clickPage({ target, text, x, y, frame, count, targets, all
     else if (fresh.length) ambiguousNewTab = true
   }
   return finish({
-    url: meta?.url ?? '', title: meta?.title ?? '', matchedCount: matched, element: described ?? undefined,
+    url: meta?.url ?? '', title: meta?.title ?? '', matchedCount: matched, element: described ?? undefined, resolvedSelector: selector,
     clickedAt: { x: box.x, y: box.y }, clicks: taps, windowRestored: layout.restored,
     dialog: recentDialog(tabId, startedAt), followed,
     modifiers: modifierMask,
