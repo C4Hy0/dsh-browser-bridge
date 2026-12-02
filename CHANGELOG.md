@@ -151,10 +151,15 @@ version is the manifest version.
   metrics restore no longer hang the call.
 - A click names `newTabId` only for a tab it caused; a concurrent tab is never
   attributed, and the reply says when it could not be identified.
-- Fixes from the 2026-12-01 reporter pass: the console frame path imports its
-  resolver, the click style hash covers 1200 nodes, a numeric frame miss skips
-  the DOM URL probe, the key effect uses `holdMs`, and the click falls back to a
-  fresh-tab query for a middle-click tab.
+- Console capture with `frame` resolves the frame before reading, so it no
+  longer fails on an undefined resolver.
+- Click `verify:true` scans up to 1200 body nodes for its class/style/aria
+  fingerprint, so a style-only change on a heavy page registers.
+- An out-of-range numeric frame index fails `FRAME_NOT_FOUND` instead of running
+  the DOM probe and reporting a URL mismatch.
+- A key press works again instead of failing before the key is sent.
+- A middle-click that opens a tab whose creation event was missed still names
+  `newTabId` when the tab's opener or URL matches the click.
 
 ## [1.2.10] - 2026-11-20
 

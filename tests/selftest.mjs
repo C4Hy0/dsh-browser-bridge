@@ -1629,7 +1629,7 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
 
   // The changelog and the release rules are the release record. A missing
   // Unreleased section or an undated release heading makes the next release
-  // notes unverifiable.
+  // notes unverifiable. An entry names its change, never the batch it came from.
   {
     const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8')
     const releasing = await readFile(new URL('../docs/RELEASING.md', import.meta.url), 'utf8')
@@ -1638,6 +1638,12 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     const releases = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/gm)]
     assert.ok(releases.length > 0, 'CHANGELOG.md has no dated release')
     assert.ok(/^# Releasing\n/.test(releasing), 'docs/RELEASING.md is missing or untitled')
+    assert.ok(
+      !/\b(?:inbox batch|reporter pass|reporter round|reporter batch|reporter recheck)\b/i.test(changelog),
+      'CHANGELOG.md groups entries under a batch or reporter heading instead of naming the change',
+    )
+    assert.ok(/Each entry describes one change/.test(releasing), 'docs/RELEASING.md lost the one-change-per-entry rule')
+    assert.ok(/never the work that produced it/.test(releasing), 'docs/RELEASING.md lost the no-batch commit-subject rule')
     for (const [, version, date] of releases) {
       assert.equal(new Date(date).toISOString().slice(0, 10), date, `CHANGELOG.md has an invalid date for ${version}`)
     }

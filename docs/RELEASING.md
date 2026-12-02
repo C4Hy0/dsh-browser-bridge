@@ -10,6 +10,9 @@ notes consistent. They apply from 1.2.0 on.
   by domain", not "Working on modules".
 - No chat phrasing, no second person, no "this commit". A subject is a change,
   not a reply.
+- The subject names the change itself, never the work that produced it: no
+  ticket batch, date, inbox, reporter round, or pass. Good: "Clear network
+  captures and refuse read-only paste", not "Fix the 2026-12-01 inbox batch".
 - One logical change per commit. A fix and a refactor are two commits.
 - Body: why the change was needed, what changed at the boundaries, and the ticket
   id when one exists. Wrap at 72 characters.
@@ -31,6 +34,8 @@ notes consistent. They apply from 1.2.0 on.
 - `CHANGELOG.md` follows Keep a Changelog.
 - Every change a user can notice adds a line under `## [Unreleased]` in the same
   commit.
+- Each entry describes one change. Give every change its own line; do not group
+  entries under a batch, date, ticket, or reporter-pass heading.
 - On release, move those lines under `## [X.Y.Z] - YYYY-MM-DD`, in the order
   Added, Changed, Fixed, Removed.
 - The entry names both versions on its second line: `Plugin X.Y.Z, extension
