@@ -123,7 +123,7 @@ The plugin row in the profile's `cordis.patch.yml` accepts:
 config:
   port: 8791
   bind: '0.0.0.0'
-  advertise: '192.168.1.20'
+  advertise: 'auto'
   timeoutMs: 80000
 ```
 

@@ -6,13 +6,12 @@
 #
 # `port` and `bind` are optional. A wildcard bind serves browsers on other
 # machines; `advertise` is the address those browsers should dial (`auto`, the
-# default, picks the first private IPv4; a literal host overrides it).
-#
+# default, picks the first private IPv4; a literal host overrides it, e.g. '192.168.1.20').
 - insert:
     - id: browser-bridge
       name: 'dsh-browser-bridge'
       config:
         port: 8791
         bind: '0.0.0.0'
-        # advertise: auto
-        # A literal host overrides detection, e.g. '192.168.1.20'.
+        advertise: 'auto'
+        timeoutMs: 80000
