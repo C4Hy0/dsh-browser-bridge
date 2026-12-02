@@ -14,7 +14,8 @@ with the code, the code wins: `extension/sw.js` holds the worker command table,
 ```
 
 `inject: ['tools', 'attachments']`. There is no Config schema. `port`, `bind`
-and `advertise` are read leniently with defaults.
+and `advertise` are read leniently with defaults; `advertise` accepts `auto`
+for the detected host.
 
 ## 2. Endpoint
 
@@ -22,8 +23,9 @@ and `advertise` are read leniently with defaults.
 - Token: 32 random bytes in hex, stored at `$DSH_HOME/browser-bridge/token` with
   mode 0600. A legacy `$DSH_HOME/web-bridge/token` is reused when present, so the
   rename did not break existing pairs.
-- Pairing URL: `http://<advertise|bind|127.0.0.1>:<port>/p/<token>`. A wildcard
-  bind auto-detects the first private IPv4 for `advertise`.
+- Pairing URL: `http://<advertise|bind|127.0.0.1>:<port>/p/<token>`. `auto` (or
+  an omitted `advertise`) detects the first private IPv4 when the bind is a
+  wildcard; a literal host overrides it.
 - Only routes under `/p/<token>/` are served. A wrong token is `404`.
 
 ## 3. Discovery

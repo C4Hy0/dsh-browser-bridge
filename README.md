@@ -131,15 +131,16 @@ config:
 | --- | --- | --- |
 | `port` | 8791 | Listener port. The extension probes 8791-8811. A port outside that range still works when the pairing link is pasted. |
 | `bind` | `0.0.0.0` | Address to listen on. Use `127.0.0.1` for this machine only. |
-| `advertise` | auto | Host address written into the pairing link. It is only used when `bind` is a wildcard. Defaults to the first private IPv4. |
+| `advertise` | `auto` | Host address written into the pairing link. `auto` detects the first private IPv4 when `bind` is a wildcard; a literal host overrides the guess. |
 | `timeoutMs` | 80000 | Bridge budget for one browser command, 5000-170000. The tool watchdog is this plus 10 s, the capture tool plus 115 s and a sheet plus 100 s. `bsb_wait_for` caps derive from it. |
 
 `advertise` is for browsers on other machines. The pairing link is
 `http://<advertise>:<port>/p/<token>`, and the extension uses that address to
-reach the host. Leave it unset when the automatic first private IPv4 is the
-address those browsers can reach. Set it when the host has several network
-interfaces, a VPN, or a container network, and the guess is wrong. A specific
-`bind` already fixes the address, so `advertise` does nothing then.
+reach the host. Leave it unset or set `auto` when the automatic first private
+IPv4 is the address those browsers can reach. Set it to a literal host when the
+host has several network interfaces, a VPN, or a container network, and the
+guess is wrong. With a specific `bind`, `auto` uses the bind host and a literal
+`advertise` still overrides it.
 
 Port changes made from the plugin page are stored in
 `<dsh home>/browser-bridge/settings.json` and outrank the row. Reset removes the

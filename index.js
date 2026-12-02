@@ -25,7 +25,7 @@ import { packExtension, ZIP_NAME } from './scripts/pack-extension.mjs'
 // the mismatch looks like a bug in the extension. A unique query forces a fresh
 // module instance on every reload, which is what "toggle the bundle" promises.
 const toolModuleUrl = new URL('./tools.js', import.meta.url)
-const TOOLS_BUILD = '1.2.31'
+const TOOLS_BUILD = '1.2.32'
 toolModuleUrl.searchParams.set('reload', String(Date.now()))
 const { registerTools } = await import(toolModuleUrl.href)
 
@@ -35,7 +35,7 @@ export const inject = ['tools', 'attachments']
 
 const here = dirname(fileURLToPath(import.meta.url))
 /** Bumped by the release script; proves which host code is live. */
-const HOST_BUILD = '1.2.31'
+const HOST_BUILD = '1.2.32'
 const EXTENSION_ZIP = join(here, 'dist', 'browser-bridge-extension.zip')
 
 /**
@@ -117,6 +117,19 @@ function detectAdvertiseHost(bind) {
   return pick(/^192\.168\./) ?? pick(/^10\./) ?? pick(/^172\.(1[6-9]|2[0-9]|3[01])\./) ?? candidates[0]
 }
 
+/**
+ * The row's `advertise` value: a literal host, or `auto` for the detected one.
+ *
+ * `auto` is the documented default, so an explicit `advertise: auto` has to
+ * mean the same as leaving the key unset. Any other non-empty string is a
+ * literal host and wins over the guess.
+ */
+export function resolveAdvertise(configured, bind) {
+  const value = typeof configured === 'string' ? configured.trim() : ''
+  if (value && value.toLowerCase() !== 'auto') return value
+  return detectAdvertiseHost(bind)
+}
+
 export function apply(ctx, config = {}) {
   const host = readHost(config?.bind)
   const configuredPort = readPort(config?.port)
@@ -128,9 +141,7 @@ export function apply(ctx, config = {}) {
   const settingsFile = join(dshHome, 'browser-bridge', 'settings.json')
   const settings = readSettings(settingsFile)
   let port = settings.port ?? configuredPort
-  const advertise = typeof config?.advertise === 'string' && config.advertise.trim().length > 0
-    ? config.advertise.trim()
-    : detectAdvertiseHost(host)
+  const advertise = resolveAdvertise(config?.advertise, host)
 
   const extensionVersion = (() => {
     try {

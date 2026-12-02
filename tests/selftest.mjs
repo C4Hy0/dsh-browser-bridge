@@ -1627,6 +1627,19 @@ console.log('ok  page-driving failure guards are pinned (attach, image maps, typ
     console.log('ok  host behaviour, plugin page and docs layout pinned')
   }
 
+  // `advertise` is a host and the README calls its default `auto`. A literal
+  // auto used to become the hostname in the pairing link.
+  {
+    const { resolveAdvertise } = await import('../index.js')
+    const detected = resolveAdvertise(undefined, '0.0.0.0')
+    assert.equal(resolveAdvertise('auto', '0.0.0.0'), detected, 'advertise: auto is not the detected host')
+    assert.equal(resolveAdvertise('AUTO', '0.0.0.0'), detected, 'advertise: AUTO is not the detected host')
+    assert.equal(resolveAdvertise('auto', '127.0.0.1'), undefined, 'advertise: auto overrides a specific bind')
+    assert.equal(resolveAdvertise('192.168.1.20', '0.0.0.0'), '192.168.1.20', 'a literal advertise host is ignored')
+    assert.equal(resolveAdvertise(' 192.168.1.20 ', '127.0.0.1'), '192.168.1.20', 'advertise is not trimmed')
+    console.log('ok  advertise: auto resolves like an omitted value')
+  }
+
   // The changelog and the release rules are the release record. A missing
   // Unreleased section or an undated release heading makes the next release
   // notes unverifiable. An entry names its change, never the batch it came from.

@@ -160,6 +160,8 @@ version is the manifest version.
 - A key press works again instead of failing before the key is sent.
 - A middle-click that opens a tab whose creation event was missed still names
   `newTabId` when the tab's opener or URL matches the click.
+- `advertise: auto` is accepted as the automatic host choice, like leaving the
+  key unset; it used to become the literal hostname `auto` in the pairing link.
 
 ## [1.2.10] - 2026-11-20
 
